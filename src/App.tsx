@@ -1,21 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
-  CircleHelp, Clock3, Code2, Coins, Compass, Copy, Edit3, FileText, Filter, Flag, Heart, Home, Image, Info, Laptop, Lightbulb,
+  CircleHelp, Clock3, Code2, Coins, Compass, Copy, Edit3, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
   Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic2, MoreHorizontal, PenTool,
   Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
 } from 'lucide-react';
-import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, WeeklyCalendar } from '@/components';
+import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
-import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type Student } from '@/data/mock';
+import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type Student, type StudyBuddyContract } from '@/data/mock';
 import {
+  adjustPointsBalance,
   createSessionRequest,
+  getContractForPartner,
   getCurrentRole,
   getDemoAccount,
+  getPointsBalance,
   getSessionById,
   listSessionsForAccount,
+  listStudyBuddyContracts,
+  logStudyBuddySession,
   resetDemoSessions,
   respondToSessionRequest,
+  startStudyBuddyContract,
   subscribeToDataChanges,
   switchDemoRole,
 } from '@/lib/api';
@@ -338,6 +344,9 @@ function RequestModal({
   const [bookingNote, setBookingNote] = useState('');
   const [error, setError] = useState('');
   const estimatedPoints = Math.round((student.points * duration) / 60);
+  const buddyContract = getContractForPartner(student.id);
+  const hasActiveStreak = Boolean(buddyContract?.streakActive);
+  const streakBonusPoints = hasActiveStreak ? Math.round(estimatedPoints * 0.1) : 0;
   const isSelf = account.id === student.id;
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -500,6 +509,14 @@ function RequestModal({
             <div><span>Duration</span><strong>{duration} minutes</strong></div>
             <div><span>Next available</span><strong>{student.availability}</strong></div>
             <div className="summary-total"><span>Estimated exchange</span><strong>{estimatedPoints} pts</strong></div>
+            {hasActiveStreak && (
+              <div className="booking-streak-callout" role="status">
+                <Flame size={14} />
+                <span>
+                  Study Buddy Streak active: <strong>+10% bonus points</strong> on completion (+{streakBonusPoints} pts est.)
+                </span>
+              </div>
+            )}
           </div>
 
           {error && <p className="form-error" role="alert">{error}</p>}
@@ -526,16 +543,25 @@ function Auth({ mode }: { mode: 'login' | 'signup' }) {
 function Dashboard({
   account,
   sessions,
+  pointsBalance,
+  contracts,
+  onLogBuddySession,
+  onStartContract,
   onRequest,
 }: {
   account: DemoAccount;
   sessions: SessionRecord[];
+  pointsBalance: number;
+  contracts: StudyBuddyContract[];
+  onLogBuddySession: (contractId: string) => void;
+  onStartContract: (student: Student) => void;
   onRequest: (student: Student) => void;
 }) {
   const upcoming = sessions.filter((session) => session.status === 'Confirmed');
   const incomingPending = sessions.filter(
     (session) => session.status === 'Pending' && session.tutorId === account.id
   );
+  const activeStreaksCount = contracts.filter((contract) => contract.streakActive).length;
   const firstName = account.name.split(' ')[0];
   return (
     <>
@@ -560,7 +586,7 @@ function Dashboard({
         </div>
       )}
       <div className="dashboard-grid">
-        <Card className="points-card"><div><span className="card-eyebrow">Spendable points</span><strong>275</strong><span className="points-change"><ArrowUpMini /> +45 this week</span></div><div className="points-orbit"><Coins size={22} /></div><div className="points-card-bottom"><span>Reputation score <strong>4.8</strong></span><button onClick={() => go('/wallet')}>View wallet <ArrowRight size={14} /></button></div></Card>
+        <Card className="points-card"><div><span className="card-eyebrow">Spendable points</span><strong>{pointsBalance}</strong><span className="points-change"><ArrowUpMini /> {activeStreaksCount > 0 ? `${activeStreaksCount} duo streak${activeStreaksCount === 1 ? '' : 's'} · +10% active` : '+45 this week'}</span></div><div className="points-orbit"><Coins size={22} /></div><div className="points-card-bottom"><span>Reputation score <strong>4.8</strong></span><button onClick={() => go('/wallet')}>View wallet <ArrowRight size={14} /></button></div></Card>
         <Card className="streak-dashboard"><div className="streak-icon large"><Zap size={20} fill="currentColor" /></div><div><span className="card-eyebrow">Your momentum</span><strong>4 day streak</strong><p>Two more sessions to unlock your next badge.</p></div><ProgressBar value={62} tone="pink" /><span className="progress-caption">3 of 5 weekly goal</span></Card>
         <Card className="quick-card"><span className="card-eyebrow">Quick actions</span><div className="quick-actions"><button onClick={() => go('/matches')}><Compass size={18} /><span>Find a match</span></button><button onClick={() => go('/doubts')}><CircleHelp size={18} /><span>Ask a doubt</span></button><button onClick={() => go('/pods')}><Users size={18} /><span>Create a pod</span></button><button onClick={() => go('/sessions?tab=availability')}><Clock3 size={18} /><span>Set availability</span></button></div></Card>
       </div>
@@ -586,6 +612,26 @@ function Dashboard({
           <Card className="pulse-card"><div className="pulse-top"><div className="pulse-icon"><Trophy size={18} /></div><div><strong>You’re #12 this week</strong><span>Keep sharing to climb higher</span></div></div><div className="leader-mini">{leaderboard.slice(0, 3).map((person) => <div key={person.rank}><span className="rank">{person.rank}</span><Avatar initials={person.initials} tone={person.rank === 1 ? 'cream' : person.rank === 2 ? 'pink' : 'cola'} size="sm" /><span>{person.name}</span><strong>{person.points} pts</strong></div>)}</div></Card>
         </div>
       </div>
+
+      <section className="buddy-section">
+        <SectionHeading title="Study buddy contracts" link="See matches" onLink={() => go('/matches')} />
+        <div className="buddy-grid">
+          {contracts.map((contract) => (
+            <StudyBuddyCard
+              key={contract.id}
+              contract={contract}
+              onLogSession={onLogBuddySession}
+              onViewProfile={(partnerId) => go(`/profile/${partnerId}`)}
+            />
+          ))}
+        </div>
+        <StudyBuddyOrbitPicker
+          students={students}
+          contracts={contracts}
+          onStartContract={onStartContract}
+          onRequestSession={onRequest}
+        />
+      </section>
     </>
   );
 }
@@ -697,10 +743,82 @@ function SessionCard({
   );
 }
 
-function Matches({ onRequest }: { onRequest: (student: Student) => void }) {
+function Matches({
+  contracts,
+  onStartContract,
+  onRequest,
+}: {
+  contracts: StudyBuddyContract[];
+  onStartContract: (student: Student) => void;
+  onRequest: (student: Student) => void;
+}) {
   const [filter, setFilter] = useState('Recommended');
+  const [showOrbit, setShowOrbit] = useState(false);
   const sorted = filter === 'Highest rated' ? [...students].sort((a, b) => b.rating - a.rating) : students;
-  return <><PageTitle eyebrow="Find your people" title="Matches with momentum." description="Thoughtful pairings based on what you know, what you want, and when you’re free." action={<Button variant="soft"><SlidersHorizontal size={15} /> Filters</Button>} /><div className="match-banner"><div className="match-banner-icon"><Sparkles size={21} /></div><div><strong>Your profile is 86% complete</strong><span>Add your availability to unlock more precise matches.</span></div><Button variant="outline" size="sm" onClick={() => go('/sessions?tab=availability')}>Finish profile</Button></div><div className="tabs-row"><div className="tabs"><button className={filter === 'Recommended' ? 'active' : ''} onClick={() => setFilter('Recommended')}>For you <span>12</span></button><button className={filter === 'Highest rated' ? 'active' : ''} onClick={() => setFilter('Highest rated')}>Highest rated</button><button onClick={() => go('/explore')}>Browse all</button></div><div className="view-toggle"><button className="active"><ListFilter size={15} /></button><button><LayoutGridIcon /></button></div></div><div className="match-grid">{sorted.map((student) => <div className="match-card-wrap" key={student.id}><div className="match-score"><Sparkles size={13} /> {student.id === 1 ? 96 : student.id === 2 ? 91 : 88}% match</div><StudentCard student={student} onRequest={() => onRequest(student)} onView={() => go(`/profile/${student.id}`)} /><div className="match-reason"><strong>Why this match?</strong><span>They teach {student.skills[0]} and want to learn {student.wants[0]}.</span></div></div>)}</div></>;
+  return (
+    <>
+      <PageTitle
+        eyebrow="Find your people"
+        title="Matches with momentum."
+        description="Thoughtful pairings based on what you know, what you want, and when you’re free."
+        action={
+          <Button variant="soft" onClick={() => setShowOrbit((open) => !open)}>
+            <Flame size={15} /> {showOrbit ? 'Hide spinner' : 'Spin for Buddy'}
+          </Button>
+        }
+      />
+      <div className="match-banner">
+        <div className="match-banner-icon"><Sparkles size={21} /></div>
+        <div><strong>Your profile is 86% complete</strong><span>Add your availability to unlock more precise matches.</span></div>
+        <Button variant="outline" size="sm" onClick={() => go('/sessions?tab=availability')}>Finish profile</Button>
+      </div>
+      {showOrbit && (
+        <div className="matches-orbit-wrap">
+          <StudyBuddyOrbitPicker
+            students={students}
+            contracts={contracts}
+            onStartContract={onStartContract}
+            onRequestSession={onRequest}
+          />
+        </div>
+      )}
+      <div className="tabs-row">
+        <div className="tabs">
+          <button className={filter === 'Recommended' ? 'active' : ''} onClick={() => setFilter('Recommended')}>For you <span>12</span></button>
+          <button className={filter === 'Highest rated' ? 'active' : ''} onClick={() => setFilter('Highest rated')}>Highest rated</button>
+          <button onClick={() => go('/explore')}>Browse all</button>
+        </div>
+        <div className="view-toggle"><button className="active"><ListFilter size={15} /></button><button><LayoutGridIcon /></button></div>
+      </div>
+      <div className="match-grid">
+        {sorted.map((student) => {
+          const contract = contracts.find((item) => item.partnerId === String(student.id));
+          const streakBadge = contract ? (
+            contract.streakActive ? (
+              <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>
+            ) : (
+              <Badge tone="pink">Buddy {contract.completedSessions}/{contract.targetSessions}</Badge>
+            )
+          ) : undefined;
+          return (
+            <div className="match-card-wrap" key={student.id}>
+              <div className="match-score"><Sparkles size={13} /> {student.id === 1 ? 96 : student.id === 2 ? 91 : 88}% match</div>
+              <StudentCard
+                student={student}
+                streakBadge={streakBadge}
+                onRequest={() => onRequest(student)}
+                onView={() => go(`/profile/${student.id}`)}
+              />
+              <div className="match-reason">
+                <strong>Why this match?</strong>
+                <span>They teach {student.skills[0]} and want to learn {student.wants[0]}.</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
 }
 function LayoutGridIcon() { return <span className="layout-grid-icon"><i /><i /><i /><i /></span>; }
 
@@ -1123,21 +1241,84 @@ function CommunityDetails() {
   return <><button className="back-inline" onClick={() => go('/communities')}><ArrowLeft size={15} /> Back to communities</button><div className="community-detail-top"><div className="community-detail-icon icon-cola"><Code2 size={27} /></div><div><Badge tone="cream">1.2k members</Badge><h1>Coding & Development</h1><p>Build in public, debug together, and share the small wins.</p></div><Button>Join community <Plus size={15} /></Button></div><div className="community-detail-layout"><div><div className="tabs-row"><div className="tabs"><button className="active">Discussions</button><button>Resources</button><button>Events</button></div><Button variant="soft" size="sm" onClick={() => go('/doubts')}>Start a post <Plus size={14} /></Button></div><div className="discussion-list">{questions.map((question, index) => <Card className="discussion-card" key={question.id}><div className="discussion-meta"><Avatar initials={question.initials} tone={question.accent} size="sm" /><span><strong>{question.author}</strong> shared in <b>General</b> · {index + 1}h ago</span></div><h3>{question.title}</h3><p>{question.body}</p><div className="discussion-footer"><span><MessageCircle size={14} /> {question.answers} replies</span><span><Heart size={14} /> {question.votes} likes</span><button>Open thread <ArrowRight size={14} /></button></div></Card>)}</div></div><Card className="community-side-card"><span className="card-eyebrow">About this community</span><p>A welcoming place for students who build, break, and learn how software works.</p><div className="side-stat"><Users size={16} /><span>1,208 members</span></div><div className="side-stat"><Calendar size={16} /><span>Next event · Friday 6 PM</span></div><div className="side-stat"><ShieldCheck size={16} /><span>Moderated community</span></div><hr /><span className="card-eyebrow">Popular tags</span><div className="tag-cloud"><Badge tone="cola">React</Badge><Badge tone="pink">Python</Badge><Badge tone="cream">Career</Badge><Badge tone="cola">Debugging</Badge></div></Card></div></>;
 }
 
-function Wallet() {
-  const [balance, setBalance] = useState(() => Number(localStorage.getItem('xchange-points') || 275));
-  const simulate = () => { const next = balance + 25; setBalance(next); localStorage.setItem('xchange-points', String(next)); };
-  return <><PageTitle eyebrow="Your learning currency" title="Wallet & points" description="Keep track of what you’ve earned, spent, and made possible." action={<Button onClick={simulate}><Plus size={15} /> Simulate earning</Button>} /><div className="wallet-grid"><Card className="wallet-balance"><div className="wallet-balance-top"><span className="card-eyebrow">Spendable balance</span><WalletCards size={20} /></div><strong>{balance}</strong><span className="wallet-unit">points</span><div className="wallet-balance-bottom"><span><ArrowDownLeft size={14} /> +55 this month</span><button onClick={() => go('/matches')}>Spend points <ArrowRight size={14} /></button></div></Card><Card className="wallet-stat"><div className="wallet-stat-icon earned"><ArrowDownLeft size={18} /></div><span className="card-eyebrow">Total earned</span><strong>420 <small>pts</small></strong><span className="positive">+12% vs last month</span></Card><Card className="wallet-stat"><div className="wallet-stat-icon spent"><ArrowDownLeft size={18} /></div><span className="card-eyebrow">Total spent</span><strong>145 <small>pts</small></strong><span>Across 7 learning sessions</span></Card><Card className="wallet-stat pending-stat"><div className="wallet-stat-icon pending"><Clock3 size={18} /></div><span className="card-eyebrow">Pending</span><strong>30 <small>pts</small></strong><span>Held for 1 confirmed session</span></Card></div><div className="wallet-columns"><div><SectionHeading title="Recent activity" link="View all" /><Card className="transactions">{transactions.map((transaction) => <div className="transaction" key={transaction.id}><div className={`transaction-icon ${transaction.type}`}><ArrowDownLeft size={16} /></div><div><strong>{transaction.label}</strong><span>{transaction.date}</span></div><strong className={transaction.type === 'earned' ? 'amount-positive' : 'amount-negative'}>{transaction.amount}</strong></div>)}</Card></div><div><SectionHeading title="Ways to earn" /><Card className="earn-card"><div className="earn-item"><div className="earn-icon"><BookOpen size={18} /></div><div><strong>Teach a session</strong><span>Earn 25–60 points per hour</span></div><ArrowRight size={15} /></div><div className="earn-item"><div className="earn-icon"><CircleHelp size={18} /></div><div><strong>Answer a doubt</strong><span>Earn up to 10 points for helpful answers</span></div><ArrowRight size={15} /></div><div className="earn-item"><div className="earn-icon"><Users size={18} /></div><div><strong>Help a study pod</strong><span>Earn a community bonus</span></div><ArrowRight size={15} /></div></Card></div></div><div className="wallet-note"><Info size={17} /><span><strong>Points are not cash.</strong> They’re a simple way to recognise time shared between students. Your reputation score is separate and reflects reliability, not your balance.</span></div></>;
+function Wallet({
+  pointsBalance,
+  contracts,
+  onSimulateEarn,
+}: {
+  pointsBalance: number;
+  contracts: StudyBuddyContract[];
+  onSimulateEarn: () => void;
+}) {
+  const activeContracts = contracts.filter((contract) => contract.streakActive);
+  return (
+    <>
+      <PageTitle
+        eyebrow="Your learning currency"
+        title="Wallet & points"
+        description="Keep track of what you’ve earned, spent, and made possible."
+        action={<Button onClick={onSimulateEarn}><Plus size={15} /> Simulate earning</Button>}
+      />
+      {activeContracts.length > 0 && (
+        <div className="wallet-streak-banner">
+          <div className="wallet-streak-icon"><Flame size={19} /></div>
+          <div>
+            <strong>Duo Streak Bonus active (+10%)</strong>
+            <span>
+              Earning bonus points on swaps with {activeContracts.map((item) => item.partnerName).join(', ')}.
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => go('/dashboard')}>Manage buddies</Button>
+        </div>
+      )}
+      <div className="wallet-grid">
+        <Card className="wallet-balance"><div className="wallet-balance-top"><span className="card-eyebrow">Spendable balance</span><WalletCards size={20} /></div><strong>{pointsBalance}</strong><span className="wallet-unit">points</span><div className="wallet-balance-bottom"><span><ArrowDownLeft size={14} /> {activeContracts.length > 0 ? `+10% streak bonus ready` : '+55 this month'}</span><button onClick={() => go('/matches')}>Spend points <ArrowRight size={14} /></button></div></Card>
+        <Card className="wallet-stat"><div className="wallet-stat-icon earned"><ArrowDownLeft size={18} /></div><span className="card-eyebrow">Total earned</span><strong>420 <small>pts</small></strong><span className="positive">+12% vs last month</span></Card>
+        <Card className="wallet-stat"><div className="wallet-stat-icon spent"><ArrowDownLeft size={18} /></div><span className="card-eyebrow">Total spent</span><strong>145 <small>pts</small></strong><span>Across 7 learning sessions</span></Card>
+        <Card className="wallet-stat pending-stat"><div className="wallet-stat-icon pending"><Flame size={18} /></div><span className="card-eyebrow">Streak multiplier</span><strong>{activeContracts.length > 0 ? '1.1x' : '1.0x'}</strong><span>{activeContracts.length} active duo {activeContracts.length === 1 ? 'streak' : 'streaks'}</span></Card>
+      </div>
+      <div className="wallet-columns">
+        <div>
+          <SectionHeading title="Recent activity" link="View all" />
+          <Card className="transactions">{transactions.map((transaction) => <div className="transaction" key={transaction.id}><div className={`transaction-icon ${transaction.type}`}><ArrowDownLeft size={16} /></div><div><strong>{transaction.label}</strong><span>{transaction.date}</span></div><strong className={transaction.type === 'earned' ? 'amount-positive' : 'amount-negative'}>{transaction.amount}</strong></div>)}</Card>
+        </div>
+        <div>
+          <SectionHeading title="Ways to earn" />
+          <Card className="earn-card">
+            <div className="earn-item"><div className="earn-icon"><BookOpen size={18} /></div><div><strong>Teach a session</strong><span>Earn 25–60 points per hour</span></div><ArrowRight size={15} /></div>
+            <div className="earn-item"><div className="earn-icon"><Flame size={18} /></div><div><strong>Keep a Study Buddy streak</strong><span>+10% bonus pts after 3 swaps together</span></div><ArrowRight size={15} /></div>
+            <div className="earn-item"><div className="earn-icon"><CircleHelp size={18} /></div><div><strong>Answer a doubt</strong><span>Earn up to 10 points for helpful answers</span></div><ArrowRight size={15} /></div>
+          </Card>
+        </div>
+      </div>
+      <div className="wallet-note"><Info size={17} /><span><strong>Points are not cash.</strong> They’re a simple way to recognise time shared between students. Your reputation score is separate and reflects reliability, not your balance.</span></div>
+    </>
+  );
 }
 
-function Profile({ id, account, onRequest }: { id?: string; account: DemoAccount; onRequest: (student: Student) => void }) {
+function Profile({
+  id,
+  account,
+  pointsBalance,
+  contracts,
+  onRequest,
+}: {
+  id?: string;
+  account: DemoAccount;
+  pointsBalance: number;
+  contracts: StudyBuddyContract[];
+  onRequest: (student: Student) => void;
+}) {
   const own = !id || id === 'me' || Number(id) === account.id;
   const student = own
     ? account.role === 'tutor'
       ? students.find((item) => item.id === account.id) || students[0]
-      : { id: 0, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'Frontend builder & curious generalist', rating: 4.8, sessions: 21, points: 275, tier: 'Trusted learner', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: 'cola' as const }
+      : { id: 0, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'Frontend builder & curious generalist', rating: 4.8, sessions: 21, points: pointsBalance, tier: 'Trusted learner', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: 'cola' as const }
     : students.find((item) => item.id === Number(id)) || students[0];
+  const partnerContract = !own ? contracts.find((item) => item.partnerId === String(student.id)) : undefined;
+  const ownActiveStreaks = own ? contracts.filter((item) => item.streakActive).length : 0;
   const ownAvailability = useMemo(() => own ? formatAvailabilitySummary(loadAvailability()) : null, [own]);
-  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span></div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own && account.role === 'learner' ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
+  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && account.role === 'learner' && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own && account.role === 'learner' ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
 }
 
 function Messages() {
@@ -1168,6 +1349,7 @@ function App() {
   const [role, setRole] = useState<DemoRole>(() => getCurrentRole());
   const [, setDataVersion] = useState(0);
   const [request, setRequest] = useState<Student | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribeToDataChanges(() => {
@@ -1176,12 +1358,60 @@ function App() {
     });
   }, []);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const showToast = (message: string) => setToast(message);
+
   const account = getDemoAccount(role);
   const accountSessions = listSessionsForAccount(account);
   const pendingCount = accountSessions.filter((session) => session.status === 'Pending').length;
+  const pointsBalance = getPointsBalance();
+  const contracts = listStudyBuddyContracts();
 
   const handleSwitchRole = (nextRole: DemoRole) => {
     switchDemoRole(nextRole);
+  };
+
+  const handleLogBuddySession = (contractId: string) => {
+    const result = logStudyBuddySession(contractId, 50);
+    if (!result.ok) {
+      showToast(result.error);
+      return;
+    }
+    if (result.unlockedNow) {
+      showToast(`Streak unlocked with ${result.contract.partnerName}! +${result.bonusAwarded} bonus pts added to wallet.`);
+    } else if (result.bonusAwarded > 0) {
+      showToast(`Session logged with ${result.contract.partnerName} · +${result.bonusAwarded} streak bonus pts credited!`);
+    } else {
+      const left = Math.max(0, result.contract.targetSessions - result.contract.completedSessions);
+      showToast(`Session logged with ${result.contract.partnerName} (${result.contract.completedSessions}/${result.contract.targetSessions} · ${left} left for +10% bonus).`);
+    }
+  };
+
+  const handleStartContract = (student: Student) => {
+    const result = startStudyBuddyContract(student);
+    if (!result.ok) {
+      showToast(result.error);
+      return;
+    }
+    if (result.alreadyExists) {
+      showToast(
+        result.contract.streakActive
+          ? `${student.name} already has an active +10% streak (${result.contract.completedSessions} swaps).`
+          : `Contract with ${student.name} is already active (${result.contract.completedSessions}/${result.contract.targetSessions}).`
+      );
+    } else {
+      showToast(`Started Study Buddy Contract with ${student.name}! Log 3 swaps to unlock +10% bonus.`);
+    }
+  };
+
+  const handleSimulateEarn = () => {
+    const next = adjustPointsBalance(25);
+    showToast(`+25 pts credited! Balance is now ${next} pts.`);
   };
 
   const isPublic = ['/', '/explore', '/how-it-works', '/login', '/signup'].includes(path);
@@ -1192,8 +1422,24 @@ function App() {
   if (path === '/signup') return <Auth mode="signup" />;
   if (path === '/admin') return <Admin />;
   const content =
-    path === '/dashboard' ? <Dashboard account={account} sessions={accountSessions} onRequest={setRequest} />
-    : path === '/matches' ? <Matches onRequest={setRequest} />
+    path === '/dashboard' ? (
+      <Dashboard
+        account={account}
+        sessions={accountSessions}
+        pointsBalance={pointsBalance}
+        contracts={contracts}
+        onLogBuddySession={handleLogBuddySession}
+        onStartContract={handleStartContract}
+        onRequest={setRequest}
+      />
+    )
+    : path === '/matches' ? (
+      <Matches
+        contracts={contracts}
+        onStartContract={handleStartContract}
+        onRequest={setRequest}
+      />
+    )
     : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} />
     : path.startsWith('/sessions/') ? <SessionDetails sessionId={path.split('/')[2]} account={account} />
     : path === '/doubts' ? <Doubts />
@@ -1201,14 +1447,45 @@ function App() {
     : path.startsWith('/pods/') ? <PodDetails />
     : path === '/communities' ? <Communities />
     : path.startsWith('/communities/') ? <CommunityDetails />
-    : path === '/wallet' ? <Wallet />
+    : path === '/wallet' ? (
+      <Wallet
+        pointsBalance={pointsBalance}
+        contracts={contracts}
+        onSimulateEarn={handleSimulateEarn}
+      />
+    )
     : path === '/messages' ? <Messages />
     : path === '/leaderboard' ? <Leaderboard />
     : path === '/notifications' ? <NotificationsPage />
     : path === '/settings' ? <SettingsPage />
-    : path.startsWith('/profile/') ? <Profile id={path.split('/')[2]} account={account} onRequest={setRequest} />
-    : path === '/profile' ? <Profile account={account} onRequest={setRequest} />
-    : <Dashboard account={account} sessions={accountSessions} onRequest={setRequest} />;
+    : path.startsWith('/profile/') ? (
+      <Profile
+        id={path.split('/')[2]}
+        account={account}
+        pointsBalance={pointsBalance}
+        contracts={contracts}
+        onRequest={setRequest}
+      />
+    )
+    : path === '/profile' ? (
+      <Profile
+        account={account}
+        pointsBalance={pointsBalance}
+        contracts={contracts}
+        onRequest={setRequest}
+      />
+    )
+    : (
+      <Dashboard
+        account={account}
+        sessions={accountSessions}
+        pointsBalance={pointsBalance}
+        contracts={contracts}
+        onLogBuddySession={handleLogBuddySession}
+        onStartContract={handleStartContract}
+        onRequest={setRequest}
+      />
+    );
   return (
     <AppLayout
       path={path}
@@ -1225,6 +1502,15 @@ function App() {
           onSwitchRole={handleSwitchRole}
           onClose={() => setRequest(null)}
         />
+      )}
+      {toast && (
+        <div className="toast-banner" role="status" aria-live="polite">
+          <Sparkles size={15} />
+          <span>{toast}</span>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}>
+            <X size={14} />
+          </button>
+        </div>
       )}
     </AppLayout>
   );

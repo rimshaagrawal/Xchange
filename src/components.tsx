@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Compass, Flame, Plus, RotateCw, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
-import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mock';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, X } from 'lucide-react';
+import type { Session, Student, StudyBuddyContract } from '@/data/mock';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
 
@@ -245,5 +245,434 @@ export function WeeklyCalendar({
         </div>
       </div>
     </div>
+  );
+}
+
+const CURRENT_USER_TEACH_SKILLS = ['React & TypeScript', 'Data structures'];
+const CURRENT_USER_WANT_SKILLS = ['Figma product design', 'Public speaking'];
+
+function getPartnerTone(partnerId: string): Tone {
+  if (partnerId === '1' || partnerId === '4') return 'cream';
+  if (partnerId === '2') return 'pink';
+  return 'cola';
+}
+
+export function StudyBuddyCard({
+  contract,
+  onLogSession,
+  onViewProfile,
+}: {
+  contract: StudyBuddyContract;
+  onLogSession: (contractId: string) => void;
+  onViewProfile?: (partnerId: string) => void;
+}) {
+  const progress = Math.min(100, Math.round((contract.completedSessions / contract.targetSessions) * 100));
+  const initials =
+    contract.partnerAvatar ||
+    contract.partnerName
+      .split(' ')
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+  const remaining = Math.max(0, contract.targetSessions - contract.completedSessions);
+
+  return (
+    <Card className={`buddy-card ${contract.streakActive ? 'buddy-card-active' : ''}`}>
+      <div className="buddy-card-head">
+        <button
+          type="button"
+          className="buddy-partner-btn"
+          onClick={() => onViewProfile?.(contract.partnerId)}
+        >
+          <Avatar initials={initials} tone={getPartnerTone(contract.partnerId)} size="md" />
+          <div>
+            <strong>{contract.partnerName}</strong>
+            <span>Last swap: {contract.lastSessionDate}</span>
+          </div>
+        </button>
+        <Badge tone={contract.streakActive ? 'cream' : 'pink'} dot={contract.streakActive}>
+          {contract.streakActive ? (
+            <><Flame size={11} /> +10% Active</>
+          ) : (
+            `${contract.completedSessions}/${contract.targetSessions}`
+          )}
+        </Badge>
+      </div>
+
+      <div className="buddy-skills">
+        {contract.skills.map((skill) => (
+          <Badge key={skill} tone="cola">{skill}</Badge>
+        ))}
+      </div>
+
+      <div className="buddy-progress-wrap">
+        <div className="buddy-progress-meta">
+          <span>
+            {contract.streakActive
+              ? `${contract.completedSessions}-Session Streak · +10% Bonus Active`
+              : `${contract.completedSessions} / ${contract.targetSessions} sessions to unlock +10%`}
+          </span>
+          <strong>{contract.streakActive ? `${contract.bonusMultiplier}x` : `${remaining} left`}</strong>
+        </div>
+        <ProgressBar value={progress} tone={contract.streakActive ? 'cream' : 'pink'} />
+      </div>
+
+      <div className="buddy-card-foot">
+        <span className="buddy-bonus-hint">
+          {contract.streakActive ? '+5 bonus pts per logged swap' : 'Unlocks +10% bonus at 3 sessions'}
+        </span>
+        <Button
+          size="sm"
+          variant={contract.streakActive ? 'primary' : 'soft'}
+          onClick={() => onLogSession(contract.id)}
+        >
+          <Plus size={14} /> Log Session (+1)
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+type OrbitFilter = 'all' | 'matching' | 'online';
+
+export function StudyBuddyOrbitPicker({
+  students,
+  contracts,
+  onStartContract,
+  onRequestSession,
+}: {
+  students: Student[];
+  contracts: StudyBuddyContract[];
+  onStartContract: (student: Student) => void;
+  onRequestSession: (student: Student) => void;
+}) {
+  const [filter, setFilter] = useState<OrbitFilter>('all');
+  const [rotation, setRotation] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [justLocked, setJustLocked] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const dialRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ active: boolean; startPointerAngle: number; startRotation: number }>({
+    active: false,
+    startPointerAngle: 0,
+    startRotation: 0,
+  });
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
+
+  const candidates = students.filter((student) => {
+    if (student.name === 'Jordan Davis') return false;
+    if (filter === 'online') return Boolean(student.online);
+    if (filter === 'matching') {
+      return (
+        student.skills.some((skill) => CURRENT_USER_WANT_SKILLS.includes(skill)) ||
+        student.wants.some((skill) => CURRENT_USER_TEACH_SKILLS.includes(skill))
+      );
+    }
+    return true;
+  });
+
+  const safeCount = candidates.length;
+  const activeIndex = safeCount > 0 ? ((selectedIndex % safeCount) + safeCount) % safeCount : 0;
+  const activePeer = safeCount > 0 ? candidates[activeIndex] : null;
+  const existingContract = activePeer
+    ? contracts.find((contract) => contract.partnerId === String(activePeer.id))
+    : undefined;
+
+  const angleStep = safeCount > 0 ? 360 / safeCount : 360;
+
+  const selectFilter = (next: OrbitFilter) => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    setFilter(next);
+    setIsSpinning(false);
+    setRotation(0);
+    setSelectedIndex(0);
+    setJustLocked(false);
+  };
+
+  const snapToIndex = (targetRotation: number) => {
+    if (safeCount === 0) return;
+    const rawIndex = Math.round(-targetRotation / angleStep);
+    const normalized = ((rawIndex % safeCount) + safeCount) % safeCount;
+    const snappedRotation = rawIndex * -angleStep;
+    setRotation(snappedRotation);
+    setSelectedIndex(normalized);
+    setJustLocked(true);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setJustLocked(false), 650);
+  };
+
+  const getPointerAngle = (clientX: number, clientY: number) => {
+    const rect = dialRef.current?.getBoundingClientRect();
+    if (!rect) return 0;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (safeCount <= 1 || isSpinning) return;
+    if ((event.target as HTMLElement).closest('button')) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      active: true,
+      startPointerAngle: getPointerAngle(event.clientX, event.clientY),
+      startRotation: rotation,
+    };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const currentAngle = getPointerAngle(event.clientX, event.clientY);
+    const delta = currentAngle - dragRef.current.startPointerAngle;
+    setRotation(dragRef.current.startRotation + delta);
+  };
+
+  const finishDrag = () => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setIsDragging(false);
+    snapToIndex(rotation);
+  };
+
+  const handleSpin = () => {
+    if (safeCount === 0 || isSpinning) return;
+    let nextIdx = Math.floor(Math.random() * safeCount);
+    if (safeCount > 1 && nextIdx === activeIndex) {
+      nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (safeCount - 1))) % safeCount;
+    }
+
+    if (prefersReducedMotion) {
+      setSelectedIndex(nextIdx);
+      setRotation(-nextIdx * angleStep);
+      setJustLocked(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setJustLocked(false), 500);
+      return;
+    }
+
+    const turns = 2 + Math.floor(Math.random() * 2);
+    const currentMod = ((rotation % 360) + 360) % 360;
+    const targetMod = ((-nextIdx * angleStep) % 360 + 360) % 360;
+    const forwardDelta = (targetMod - currentMod + 360) % 360;
+    const nextRotation = rotation + turns * 360 + forwardDelta;
+
+    setIsSpinning(true);
+    setJustLocked(false);
+    setRotation(nextRotation);
+    setSelectedIndex(nextIdx);
+
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      setIsSpinning(false);
+      setJustLocked(true);
+      timerRef.current = window.setTimeout(() => setJustLocked(false), 650);
+    }, 1850);
+  };
+
+  const selectNode = (idx: number) => {
+    if (isSpinning) return;
+    if (prefersReducedMotion) {
+      setSelectedIndex(idx);
+      setRotation(-idx * angleStep);
+      setJustLocked(true);
+      return;
+    }
+    const targetMod = ((-idx * angleStep) % 360 + 360) % 360;
+    const currentMod = ((rotation % 360) + 360) % 360;
+    let delta = targetMod - currentMod;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    setRotation(rotation + delta);
+    setSelectedIndex(idx);
+    setJustLocked(true);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setJustLocked(false), 600);
+  };
+
+  const sharedWant = activePeer?.wants.find((skill) => CURRENT_USER_TEACH_SKILLS.includes(skill));
+  const sharedTeach = activePeer?.skills.find((skill) => CURRENT_USER_WANT_SKILLS.includes(skill));
+
+  return (
+    <Card className="orbit-picker-card">
+      <div className="orbit-picker-top">
+        <div>
+          <span className="card-eyebrow">Discover a study buddy</span>
+          <h3>Revolving Orbit Picker</h3>
+        </div>
+        <div className="orbit-filters" role="group" aria-label="Filter study buddy candidates">
+          {([
+            ['all', 'All'],
+            ['matching', 'Matching Skills'],
+            ['online', 'Online Now'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={filter === key ? 'active' : ''}
+              onClick={() => selectFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {activePeer ? (
+        <div className="orbit-picker-body">
+          <div className="orbit-dial-stage">
+            <div className="orbit-pointer" aria-hidden="true" />
+            <div
+              ref={dialRef}
+              className={`orbit-dial ${isDragging ? 'dragging' : ''} ${isSpinning ? 'spinning' : ''} ${justLocked ? 'locked' : ''}`}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={finishDrag}
+              onPointerCancel={finishDrag}
+              aria-label="Drag to rotate study buddy dial"
+            >
+              <div className="orbit-arc-inner" aria-hidden="true" />
+              <div className="orbit-ticks" aria-hidden="true">
+                {['0°', '90°', '180°', '270°'].map((deg, idx) => (
+                  <span key={deg} className={`orbit-tick tick-${idx}`}>{deg}</span>
+                ))}
+              </div>
+
+              <div
+                className="orbit-ring"
+                style={{
+                  transform: `rotate(${rotation}deg)`,
+                  transition: isDragging || prefersReducedMotion
+                    ? 'none'
+                    : isSpinning
+                      ? 'transform 1.8s cubic-bezier(0.16, 1, 0.3, 1)'
+                      : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                {candidates.map((student, idx) => {
+                  const angleDeg = idx * angleStep - 90;
+                  const angleRad = (angleDeg * Math.PI) / 180;
+                  const x = 50 + 40 * Math.cos(angleRad);
+                  const y = 50 + 40 * Math.sin(angleRad);
+                  const isActive = idx === activeIndex;
+                  return (
+                    <button
+                      key={student.id}
+                      type="button"
+                      className={`orbit-node ${isActive ? 'active' : ''}`}
+                      style={{
+                        left: `${x}%`,
+                        top: `${y}%`,
+                        transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
+                      }}
+                      onClick={() => selectNode(idx)}
+                      aria-label={`Select ${student.name}`}
+                    >
+                      <Avatar initials={student.initials} tone={student.accent} size="sm" />
+                      {student.online && <span className="orbit-online-dot" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="orbit-hub">
+                <Avatar initials={activePeer.initials} tone={activePeer.accent} size="md" />
+                <strong>{activePeer.name.split(' ')[0]}</strong>
+                <span>{activePeer.skills[0]}</span>
+              </div>
+            </div>
+
+            <div className="orbit-dial-actions">
+              <Button size="sm" onClick={handleSpin} disabled={isSpinning}>
+                <RotateCw size={14} className={isSpinning ? 'orbit-spin-icon' : ''} />
+                {isSpinning ? 'Spinning...' : 'Spin for Buddy'}
+              </Button>
+              <span className="orbit-hint">Drag ring or spin</span>
+            </div>
+          </div>
+
+          <div className={`orbit-result ${justLocked ? 'result-pulse' : ''}`}>
+            <div className="orbit-result-head">
+              <Avatar initials={activePeer.initials} tone={activePeer.accent} size="lg" />
+              <div>
+                <div className="orbit-result-name">
+                  <strong>{activePeer.name}</strong>
+                  {activePeer.verified && <span className="verified"><Check size={11} /></span>}
+                  {activePeer.online && <Badge tone="cream" dot>Online</Badge>}
+                </div>
+                <span>{activePeer.branch} · {activePeer.year}</span>
+                <div className="orbit-result-stats">
+                  <Stars rating={activePeer.rating} />
+                  <span><ShieldCheck size={13} /> {activePeer.sessions} swaps</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="orbit-skill-rows">
+              <div>
+                <span className="card-eyebrow">Teaches</span>
+                <div className="orbit-chip-row">
+                  {activePeer.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}
+                </div>
+              </div>
+              <div>
+                <span className="card-eyebrow">Wants to learn</span>
+                <div className="orbit-chip-row">
+                  {activePeer.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}
+                </div>
+              </div>
+            </div>
+
+            <div className="orbit-availability-hint">
+              <Clock3 size={14} />
+              <span>
+                {activePeer.availability}
+                {sharedTeach && sharedWant ? ` · Swap ${sharedTeach} for ${sharedWant}` : ''}
+              </span>
+            </div>
+
+            <div className="orbit-result-actions">
+              {existingContract ? (
+                <Button variant="soft" size="sm" onClick={() => onStartContract(activePeer)}>
+                  <Flame size={14} />
+                  {existingContract.streakActive
+                    ? `Streak Active (${existingContract.completedSessions} swaps)`
+                    : `Contract Active · ${existingContract.completedSessions}/${existingContract.targetSessions}`}
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => onStartContract(activePeer)}>
+                  <Plus size={14} /> Start Buddy Contract
+                </Button>
+              )}
+              <Button size="sm" onClick={() => onRequestSession(activePeer)}>
+                Request Session <ArrowRight size={14} />
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <EmptyState
+          title="No buddies match this filter"
+          description="Try switching back to All to spin the full campus circle."
+          action={<Button variant="outline" size="sm" onClick={() => selectFilter('all')}>Show all buddies</Button>}
+        />
+      )}
+    </Card>
   );
 }

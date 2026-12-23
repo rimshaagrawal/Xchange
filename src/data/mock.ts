@@ -23,6 +23,7 @@ export type Student = {
   availability: string;
   verified: boolean;
   accent: 'cream' | 'pink' | 'cola';
+  online?: boolean;
 };
 
 export type Session = {
@@ -79,10 +80,10 @@ export const skills: Skill[] = [
 ];
 
 export const students: Student[] = [
-  { id: 1, name: 'Aarav Mehta', initials: 'AM', branch: 'Computer Science', year: '3rd year', college: 'Northbridge University', role: 'Product-minded engineer', rating: 4.9, sessions: 38, points: 240, tier: 'Gold tutor', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design'], availability: 'Today, 6:00 PM', verified: true, accent: 'cream' },
-  { id: 2, name: 'Maya Shah', initials: 'MS', branch: 'Visual Communication', year: '2nd year', college: 'Northbridge University', role: 'Designer & illustrator', rating: 4.8, sessions: 26, points: 180, tier: 'Rising tutor', skills: ['Figma product design', 'Motion design'], wants: ['React & TypeScript'], availability: 'Tomorrow, 4:30 PM', verified: true, accent: 'pink' },
-  { id: 3, name: 'Ishaan Rao', initials: 'IR', branch: 'Data Science', year: '4th year', college: 'Northbridge University', role: 'ML researcher', rating: 4.9, sessions: 52, points: 420, tier: 'Top tutor', skills: ['Python for ML', 'Data structures'], wants: ['Public speaking'], availability: 'Thu, 7:00 PM', verified: true, accent: 'cola' },
-  { id: 4, name: 'Zoya Khan', initials: 'ZK', branch: 'Business Analytics', year: '3rd year', college: 'Northbridge University', role: 'Community builder', rating: 4.7, sessions: 19, points: 130, tier: 'Rising tutor', skills: ['Public speaking', 'Spanish conversation'], wants: ['Python for ML'], availability: 'Fri, 5:00 PM', verified: true, accent: 'cream' },
+  { id: 1, name: 'Aarav Mehta', initials: 'AM', branch: 'Computer Science', year: '3rd year', college: 'Northbridge University', role: 'Product-minded engineer', rating: 4.9, sessions: 38, points: 240, tier: 'Gold tutor', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design'], availability: 'Today, 6:00 PM', verified: true, accent: 'cream', online: true },
+  { id: 2, name: 'Maya Shah', initials: 'MS', branch: 'Visual Communication', year: '2nd year', college: 'Northbridge University', role: 'Designer & illustrator', rating: 4.8, sessions: 26, points: 180, tier: 'Rising tutor', skills: ['Figma product design', 'Motion design'], wants: ['React & TypeScript'], availability: 'Tomorrow, 4:30 PM', verified: true, accent: 'pink', online: true },
+  { id: 3, name: 'Ishaan Rao', initials: 'IR', branch: 'Data Science', year: '4th year', college: 'Northbridge University', role: 'ML researcher', rating: 4.9, sessions: 52, points: 420, tier: 'Top tutor', skills: ['Python for ML', 'Data structures'], wants: ['Public speaking'], availability: 'Thu, 7:00 PM', verified: true, accent: 'cola', online: false },
+  { id: 4, name: 'Zoya Khan', initials: 'ZK', branch: 'Business Analytics', year: '3rd year', college: 'Northbridge University', role: 'Community builder', rating: 4.7, sessions: 19, points: 130, tier: 'Rising tutor', skills: ['Public speaking', 'Spanish conversation'], wants: ['Python for ML'], availability: 'Fri, 5:00 PM', verified: true, accent: 'cream', online: true },
 ];
 
 export const sessions: Session[] = [
