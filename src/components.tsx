@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Sparkles, Star, X } from 'lucide-react';
-import type { Session, Student } from '@/data/mock';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Compass, Flame, Plus, RotateCw, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
+import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mock';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
 
@@ -45,8 +45,8 @@ export function Modal({ title, children, onClose }: { title: string; children: R
   return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><div className="modal-head"><h3>{title}</h3><button className="icon-button" onClick={onClose}><X size={18} /></button></div>{children}</div></div>;
 }
 
-export function StudentCard({ student, onRequest, onView }: { student: Student; onRequest: () => void; onView: () => void }) {
-  return <Card className="student-card"><div className="student-top"><Avatar initials={student.initials} tone={student.accent} size="lg" /><div className="student-identity"><div className="student-name">{student.name}{student.verified && <span className="verified"><Check size={11} /></span>}</div><div>{student.branch} · {student.year}</div><Stars rating={student.rating} /></div><button className="icon-button"><ChevronDown size={18} /></button></div><div className="skill-row">{student.skills.map((skill) => <Badge key={skill} tone={student.accent}>{skill}</Badge>)}</div><p className="student-role">{student.role}</p><div className="student-meta"><span><Clock3 size={14} /> {student.availability}</span><strong>{student.points} pts<span>/hr</span></strong></div><div className="card-actions"><Button variant="outline" size="sm" onClick={onView}>View profile</Button><Button size="sm" onClick={onRequest}>Request session</Button></div></Card>;
+export function StudentCard({ student, onRequest, onView, streakBadge }: { student: Student; onRequest: () => void; onView: () => void; streakBadge?: ReactNode }) {
+  return <Card className="student-card"><div className="student-top"><Avatar initials={student.initials} tone={student.accent} size="lg" /><div className="student-identity"><div className="student-name">{student.name}{student.verified && <span className="verified"><Check size={11} /></span>}</div><div>{student.branch} · {student.year}</div><Stars rating={student.rating} /></div><button className="icon-button"><ChevronDown size={18} /></button></div><div className="skill-row">{student.skills.map((skill) => <Badge key={skill} tone={student.accent}>{skill}</Badge>)}{streakBadge}</div><p className="student-role">{student.role}</p><div className="student-meta"><span><Clock3 size={14} /> {student.availability}</span><strong>{student.points} pts<span>/hr</span></strong></div><div className="card-actions"><Button variant="outline" size="sm" onClick={onView}>View profile</Button><Button size="sm" onClick={onRequest}>Request session</Button></div></Card>;
 }
 
 export function EmptyState({ icon, title, description, action }: { icon?: ReactNode; title: string; description: string; action?: ReactNode }) {
