@@ -8,7 +8,7 @@ export function Logo({ light = false }: { light?: boolean }) {
   return (
     <span className={`brand-mark ${light ? 'brand-mark-light' : ''}`}>
       <span className="brand-mark-dot" />
-      skillswap<span>campus</span>
+      Xchange
     </span>
   );
 }
@@ -59,4 +59,127 @@ export function ProgressBar({ value, tone = 'cola' }: { value: number; tone?: To
 
 export function Kicker({ children }: { children: ReactNode }) {
   return <span className="kicker"><Sparkles size={13} />{children}</span>;
+}
+
+export const CALENDAR_DAYS = [
+  { key: 'Mon', label: 'Monday' },
+  { key: 'Tue', label: 'Tuesday' },
+  { key: 'Wed', label: 'Wednesday' },
+  { key: 'Thu', label: 'Thursday' },
+  { key: 'Fri', label: 'Friday' },
+  { key: 'Sat', label: 'Saturday' },
+  { key: 'Sun', label: 'Sunday' },
+] as const;
+
+export const CALENDAR_SLOTS = [
+  '9:00 AM',
+  '10:30 AM',
+  '12:00 PM',
+  '2:00 PM',
+  '3:30 PM',
+  '5:00 PM',
+  '6:30 PM',
+  '8:00 PM',
+] as const;
+
+export const AVAILABILITY_STORAGE_KEY = 'xchange-availability';
+
+export const DEFAULT_AVAILABILITY: string[] = [
+  'Tue|6:30 PM',
+  'Tue|8:00 PM',
+  'Thu|6:30 PM',
+  'Thu|8:00 PM',
+  'Sat|10:30 AM',
+  'Sat|12:00 PM',
+];
+
+export function loadAvailability(): string[] {
+  try {
+    const raw = localStorage.getItem(AVAILABILITY_STORAGE_KEY);
+    if (!raw) return DEFAULT_AVAILABILITY;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : DEFAULT_AVAILABILITY;
+  } catch {
+    return DEFAULT_AVAILABILITY;
+  }
+}
+
+export function formatAvailabilitySummary(selectedSlots: string[]): { days: string[]; summary: string } {
+  const days = CALENDAR_DAYS.filter((day) => selectedSlots.some((slot) => slot.startsWith(`${day.key}|`))).map((day) => day.key);
+  if (days.length === 0) return { days: [], summary: 'No slots selected yet' };
+  const label = days.length === 1 ? days[0] : `${days.slice(0, -1).join(', ')} & ${days[days.length - 1]}`;
+  return { days, summary: `${label} · ${selectedSlots.length} ${selectedSlots.length === 1 ? 'slot' : 'slots'}` };
+}
+
+export function WeeklyCalendar({
+  selectedSlots,
+  onToggleSlot,
+  onToggleDay,
+  onClear,
+}: {
+  selectedSlots: string[];
+  onToggleSlot: (slotKey: string) => void;
+  onToggleDay: (dayKey: string) => void;
+  onClear: () => void;
+}) {
+  const activeDayCount = CALENDAR_DAYS.filter((day) => selectedSlots.some((slot) => slot.startsWith(`${day.key}|`))).length;
+  return (
+    <div className="weekly-calendar">
+      <div className="calendar-toolbar">
+        <div className="calendar-summary">
+          <strong>{selectedSlots.length}</strong> {selectedSlots.length === 1 ? 'slot' : 'slots'} selected across <strong>{activeDayCount}</strong> {activeDayCount === 1 ? 'day' : 'days'}
+        </div>
+        <div className="calendar-legend">
+          <span><i className="legend-dot available" /> Available</span>
+          <span><i className="legend-dot unavailable" /> Unavailable</span>
+          {selectedSlots.length > 0 && (
+            <button type="button" className="calendar-clear" onClick={onClear}>Clear all</button>
+          )}
+        </div>
+      </div>
+      <div className="calendar-scroll">
+        <div className="calendar-grid" role="grid" aria-label="Weekly availability calendar">
+          <div className="calendar-corner" aria-hidden="true">Time</div>
+          {CALENDAR_DAYS.map((day) => {
+            const count = selectedSlots.filter((slot) => slot.startsWith(`${day.key}|`)).length;
+            const hasSlots = count > 0;
+            return (
+              <button
+                key={day.key}
+                type="button"
+                className={`calendar-day-head ${hasSlots ? 'has-slots' : ''}`}
+                onClick={() => onToggleDay(day.key)}
+                title={hasSlots ? `Clear ${day.label} slots` : `Select ${day.label} slots`}
+              >
+                <span>{day.key}</span>
+                {hasSlots && <small>{count}</small>}
+              </button>
+            );
+          })}
+          {CALENDAR_SLOTS.map((time) => (
+            <div className="calendar-row" key={time} role="row">
+              <div className="calendar-time" role="rowheader">{time}</div>
+              {CALENDAR_DAYS.map((day) => {
+                const slotKey = `${day.key}|${time}`;
+                const selected = selectedSlots.includes(slotKey);
+                return (
+                  <button
+                    key={slotKey}
+                    type="button"
+                    role="gridcell"
+                    aria-selected={selected}
+                    aria-label={`${day.label} at ${time} ${selected ? 'available' : 'unavailable'}`}
+                    className={`calendar-slot ${selected ? 'selected' : ''}`}
+                    onClick={() => onToggleSlot(slotKey)}
+                  >
+                    {selected ? <Check size={13} /> : <span className="slot-plus">+</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
