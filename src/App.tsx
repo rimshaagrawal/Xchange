@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
+  ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Code2, Coins, Compass, Copy, Edit3, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
   Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic2, MoreHorizontal, PenTool,
   Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
 } from 'lucide-react';
-import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, WeeklyCalendar } from '@/components';
+import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, FavoriteButton, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, useFavorites, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
 import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type BountyItem, type Student, type StudyBuddyContract } from '@/data/mock';
 import {
@@ -39,7 +39,7 @@ import {
 } from '@/lib/types';
 
 const navGroups = [
-  { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
+  { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'Favourite tutors', icon: Bookmark, path: '/favorites' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
   { label: 'Campus', items: [{ label: 'Study pods', icon: Users, path: '/pods' }, { label: 'Communities', icon: MessageSquare, path: '/communities' }, { label: 'Wallet & points', icon: WalletCards, path: '/wallet' }, { label: 'Messages', icon: MessageCircle, path: '/messages' }] },
   { label: 'Personal', items: [{ label: 'My profile', icon: UserRound, path: '/profile' }, { label: 'Settings', icon: SettingsIcon, path: '/settings' }] },
 ];
@@ -96,12 +96,14 @@ function SidebarNavContent({
   path,
   account,
   pendingCount,
+  favoritesCount,
   onSwitchRole,
   onNavigate,
 }: {
   path: string;
   account: DemoAccount;
   pendingCount: number;
+  favoritesCount: number;
   onSwitchRole: (role: DemoRole) => void;
   onNavigate?: () => void;
 }) {
@@ -136,6 +138,7 @@ function SidebarNavContent({
                   <span>{item.label}</span>
                   {item.label === 'Messages' && <span className="side-count">2</span>}
                   {item.label === 'My sessions' && pendingCount > 0 && <span className="side-count">{pendingCount}</span>}
+                  {item.label === 'Favourite tutors' && favoritesCount > 0 && <span className="side-count">{favoritesCount}</span>}
                 </button>
               );
             })}
@@ -160,17 +163,19 @@ function Sidebar({
   path,
   account,
   pendingCount,
+  favoritesCount,
   onSwitchRole,
 }: {
   path: string;
   account: DemoAccount;
   pendingCount: number;
+  favoritesCount: number;
   onSwitchRole: (role: DemoRole) => void;
 }) {
   return (
     <aside className="sidebar">
       <div className="side-logo"><Logo light /></div>
-      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} onSwitchRole={onSwitchRole} />
+      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} onSwitchRole={onSwitchRole} />
     </aside>
   );
 }
@@ -244,6 +249,7 @@ function AppLayout({
   path,
   account,
   pendingCount,
+  favoritesCount,
   onSwitchRole,
   children,
   title,
@@ -251,6 +257,7 @@ function AppLayout({
   path: string;
   account: DemoAccount;
   pendingCount: number;
+  favoritesCount: number;
   onSwitchRole: (role: DemoRole) => void;
   children: React.ReactNode;
   title?: string;
@@ -268,7 +275,7 @@ function AppLayout({
 
   return (
     <div className="app-shell">
-      <Sidebar path={path} account={account} pendingCount={pendingCount} onSwitchRole={onSwitchRole} />
+      <Sidebar path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} onSwitchRole={onSwitchRole} />
       {mobileMenuOpen && (
         <div className="mobile-drawer-backdrop" onMouseDown={() => setMobileMenuOpen(false)}>
           <aside className="mobile-drawer" onMouseDown={(event) => event.stopPropagation()} aria-label="Mobile navigation">
@@ -287,6 +294,7 @@ function AppLayout({
               path={path}
               account={account}
               pendingCount={pendingCount}
+              favoritesCount={favoritesCount}
               onSwitchRole={onSwitchRole}
               onNavigate={() => setMobileMenuOpen(false)}
             />
@@ -314,13 +322,86 @@ function Landing() {
 function ArrowUpRightIcon() { return <ArrowRight size={18} className="arrow-up-right" />; }
 function QuoteIcon() { return <span className="quote-symbol">“</span>; }
 
-function Explore({ account, onSwitchRole }: { account: DemoAccount; onSwitchRole: (role: DemoRole) => void }) {
+type ToastState = {
+  message: string;
+  undoLabel?: string;
+  onUndo?: () => void;
+};
+
+function ToastBanner({ toast, onDismiss }: { toast: ToastState | null; onDismiss: () => void }) {
+  if (!toast) return null;
+  return (
+    <div className="toast-banner" role="status" aria-live="polite">
+      <Sparkles size={15} />
+      <span>{toast.message}</span>
+      {toast.onUndo && (
+        <button
+          type="button"
+          className="toast-undo-btn"
+          onClick={() => {
+            toast.onUndo?.();
+            onDismiss();
+          }}
+        >
+          {toast.undoLabel || 'Undo'}
+        </button>
+      )}
+      <button type="button" className="toast-close-btn" aria-label="Dismiss notification" onClick={onDismiss}>
+        <X size={14} />
+      </button>
+    </div>
+  );
+}
+
+function Explore({
+  account,
+  onSwitchRole,
+  isFavorite,
+  onToggleFavorite,
+  toast,
+  onDismissToast,
+}: {
+  account: DemoAccount;
+  onSwitchRole: (role: DemoRole) => void;
+  isFavorite: (studentId: number) => boolean;
+  onToggleFavorite: (student: Student) => void;
+  toast: ToastState | null;
+  onDismissToast: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All skills');
   const [level, setLevel] = useState('All levels');
   const [request, setRequest] = useState<Student | null>(null);
   const filtered = students.filter((student) => (category === 'All skills' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.category === category)) && (level === 'All levels' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.level === level)) && `${student.name} ${student.skills.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
-  return <PublicLayout><div className="public-page"><PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go('/signup')}>Share your skills <ArrowRight size={15} /></Button>} /><div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div><div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div><div className="student-grid">{filtered.map((student) => <StudentCard key={student.id} student={student} onRequest={() => setRequest(student)} onView={() => go(`/profile/${student.id}`)} />)}</div>{filtered.length === 0 && <EmptyState title="No matches yet" description="Try a broader search or another skill category." action={<Button variant="outline" onClick={() => { setQuery(''); setCategory('All skills'); }}>Clear filters</Button>} />}</div>{request && <RequestModal student={request} account={account} onSwitchRole={onSwitchRole} onClose={() => setRequest(null)} />}</PublicLayout>;
+  return (
+    <PublicLayout>
+      <div className="public-page">
+        <PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go('/signup')}>Share your skills <ArrowRight size={15} /></Button>} />
+        <div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div>
+        <div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div>
+        <div className="student-grid">
+          {filtered.map((student) => (
+            <StudentCard
+              key={student.id}
+              student={student}
+              favoriteControl={
+                <FavoriteButton
+                  active={isFavorite(student.id)}
+                  label={student.name}
+                  onToggle={() => onToggleFavorite(student)}
+                />
+              }
+              onRequest={() => setRequest(student)}
+              onView={() => go(`/profile/${student.id}`)}
+            />
+          ))}
+        </div>
+        {filtered.length === 0 && <EmptyState title="No matches yet" description="Try a broader search or another skill category." action={<Button variant="outline" onClick={() => { setQuery(''); setCategory('All skills'); }}>Clear filters</Button>} />}
+      </div>
+      {request && <RequestModal student={request} account={account} onSwitchRole={onSwitchRole} onClose={() => setRequest(null)} />}
+      <ToastBanner toast={toast} onDismiss={onDismissToast} />
+    </PublicLayout>
+  );
 }
 
 const DURATION_OPTIONS = [
@@ -551,6 +632,9 @@ function Dashboard({
   pointsBalance,
   contracts,
   bounties,
+  favoriteIds,
+  isFavorite,
+  onToggleFavorite,
   onLogBuddySession,
   onStartContract,
   onRequest,
@@ -560,6 +644,9 @@ function Dashboard({
   pointsBalance: number;
   contracts: StudyBuddyContract[];
   bounties: BountyItem[];
+  favoriteIds: number[];
+  isFavorite: (studentId: number) => boolean;
+  onToggleFavorite: (student: Student) => void;
   onLogBuddySession: (contractId: string) => void;
   onStartContract: (student: Student) => void;
   onRequest: (student: Student) => void;
@@ -573,6 +660,10 @@ function Dashboard({
     (bounty) => bounty.status === 'open' && (bounty.urgency === 'urgent' || bounty.urgency === 'exam-week')
   );
   const topReward = urgentBounties.reduce((max, item) => Math.max(max, item.rewardPoints), 0);
+  const favoriteStudents = favoriteIds
+    .map((id) => students.find((student) => student.id === id))
+    .filter((student): student is Student => Boolean(student))
+    .slice(0, 4);
   const firstName = account.name.split(' ')[0];
   return (
     <>
@@ -618,6 +709,51 @@ function Dashboard({
           </Button>
         </div>
       )}
+      {favoriteStudents.length > 0 && (
+        <section className="favorites-strip-section">
+          <SectionHeading title="Your Favourites" link="View all" onLink={() => go('/favorites')} />
+          <div className="favorites-compact-grid">
+            {favoriteStudents.map((student) => {
+              const streak = contracts.find((item) => item.partnerId === String(student.id))?.streakActive;
+              return (
+                <Card
+                  key={student.id}
+                  className="fav-compact-card"
+                  onClick={() => go(`/profile/${student.id}`)}
+                >
+                  <div className="fav-compact-head">
+                    <Avatar initials={student.initials} tone={student.accent} size="md" />
+                    <div className="fav-compact-info">
+                      <strong>{student.name}</strong>
+                      <span>{student.skills[0]}</span>
+                    </div>
+                    <FavoriteButton
+                      active
+                      size="sm"
+                      label={student.name}
+                      onToggle={() => onToggleFavorite(student)}
+                    />
+                  </div>
+                  <div className="fav-compact-meta">
+                    <Stars rating={student.rating} />
+                    {streak && <Badge tone="cream" dot><Flame size={10} /> +10%</Badge>}
+                    <button
+                      type="button"
+                      className="fav-compact-request"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRequest(student);
+                      }}
+                    >
+                      Request <ArrowRight size={12} />
+                    </button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+      )}
       <div className="dashboard-columns">
         <div className="dashboard-main">
           <SectionHeading title="Upcoming sessions" link="View all" onLink={() => go('/sessions')} />
@@ -631,7 +767,17 @@ function Dashboard({
             )}
           </div>
           <SectionHeading title="Recommended for you" link="See all matches" onLink={() => go('/matches')} />
-          <div className="mini-student-grid">{students.slice(0, 2).map((student) => <MiniMatch key={student.id} student={student} onRequest={() => onRequest(student)} />)}</div>
+          <div className="mini-student-grid">
+            {students.slice(0, 2).map((student) => (
+              <MiniMatch
+                key={student.id}
+                student={student}
+                isFav={isFavorite(student.id)}
+                onToggleFav={() => onToggleFavorite(student)}
+                onRequest={() => onRequest(student)}
+              />
+            ))}
+          </div>
         </div>
         <div className="dashboard-side">
           <SectionHeading title="Your learning arc" />
@@ -656,6 +802,8 @@ function Dashboard({
         <StudyBuddyOrbitPicker
           students={students}
           contracts={contracts}
+          isFavorite={isFavorite}
+          onToggleFavorite={onToggleFavorite}
           onStartContract={onStartContract}
           onRequestSession={onRequest}
         />
@@ -665,8 +813,40 @@ function Dashboard({
 }
 function ArrowUpMini() { return <ArrowDownLeft size={14} />; }
 
-function MiniMatch({ student, onRequest }: { student: Student; onRequest: () => void }) {
-  return <Card className="mini-match"><div className="mini-match-head"><Avatar initials={student.initials} tone={student.accent} /><div><strong>{student.name}</strong><span>{student.skills[0]}</span></div><span className="match-percentage">{student.id === 1 ? '96%' : '91%'} match</span></div><p>They want to learn <strong>{student.wants[0]}</strong>, which you teach.</p><div className="mini-match-bottom"><span><Clock3 size={13} /> {student.availability}</span><button onClick={onRequest}>Connect <ArrowRight size={13} /></button></div></Card>;
+function MiniMatch({
+  student,
+  isFav,
+  onToggleFav,
+  onRequest,
+}: {
+  student: Student;
+  isFav: boolean;
+  onToggleFav: () => void;
+  onRequest: () => void;
+}) {
+  return (
+    <Card className="mini-match" onClick={() => go(`/profile/${student.id}`)}>
+      <div className="mini-match-head">
+        <Avatar initials={student.initials} tone={student.accent} />
+        <div><strong>{student.name}</strong><span>{student.skills[0]}</span></div>
+        <span className="match-percentage">{student.id === 1 ? '96%' : '91%'} match</span>
+        <FavoriteButton active={isFav} size="sm" label={student.name} onToggle={onToggleFav} />
+      </div>
+      <p>They want to learn <strong>{student.wants[0]}</strong>, which you teach.</p>
+      <div className="mini-match-bottom">
+        <span><Clock3 size={13} /> {student.availability}</span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRequest();
+          }}
+        >
+          Connect <ArrowRight size={13} />
+        </button>
+      </div>
+    </Card>
+  );
 }
 
 function SessionCard({
@@ -773,10 +953,14 @@ function SessionCard({
 
 function Matches({
   contracts,
+  isFavorite,
+  onToggleFavorite,
   onStartContract,
   onRequest,
 }: {
   contracts: StudyBuddyContract[];
+  isFavorite: (studentId: number) => boolean;
+  onToggleFavorite: (student: Student) => void;
   onStartContract: (student: Student) => void;
   onRequest: (student: Student) => void;
 }) {
@@ -805,6 +989,8 @@ function Matches({
           <StudyBuddyOrbitPicker
             students={students}
             contracts={contracts}
+            isFavorite={isFavorite}
+            onToggleFavorite={onToggleFavorite}
             onStartContract={onStartContract}
             onRequestSession={onRequest}
           />
@@ -834,6 +1020,13 @@ function Matches({
               <StudentCard
                 student={student}
                 streakBadge={streakBadge}
+                favoriteControl={
+                  <FavoriteButton
+                    active={isFavorite(student.id)}
+                    label={student.name}
+                    onToggle={() => onToggleFavorite(student)}
+                  />
+                }
                 onRequest={() => onRequest(student)}
                 onView={() => go(`/profile/${student.id}`)}
               />
@@ -845,6 +1038,130 @@ function Matches({
           );
         })}
       </div>
+    </>
+  );
+}
+
+function FavoritesPage({
+  favoriteIds,
+  contracts,
+  onToggleFavorite,
+  onRequest,
+}: {
+  favoriteIds: number[];
+  contracts: StudyBuddyContract[];
+  onToggleFavorite: (student: Student) => void;
+  onRequest: (student: Student) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'recent' | 'rating'>('recent');
+
+  const savedStudents = useMemo(() => {
+    const mapped = favoriteIds
+      .map((id) => students.find((student) => student.id === id))
+      .filter((student): student is Student => Boolean(student));
+    const trimmed = query.trim().toLowerCase();
+    const filtered = trimmed
+      ? mapped.filter((student) =>
+          `${student.name} ${student.branch} ${student.skills.join(' ')}`.toLowerCase().includes(trimmed)
+        )
+      : mapped;
+    return sortBy === 'rating'
+      ? [...filtered].sort((a, b) => b.rating - a.rating)
+      : filtered;
+  }, [favoriteIds, query, sortBy]);
+
+  const hasAnySaved = favoriteIds.some((id) => students.some((student) => student.id === id));
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="Saved campus peers"
+        title="Favourite Tutors"
+        description="Bookmark tutors you click with and jump straight back into learning whenever you're ready."
+        action={
+          <Button variant="outline" onClick={() => go('/explore')}>
+            Explore tutors <ArrowRight size={15} />
+          </Button>
+        }
+      />
+
+      {hasAnySaved ? (
+        <>
+          <div className="feed-toolbar favorites-toolbar">
+            <div className="big-search">
+              <Search size={17} />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search saved tutors by name or skill"
+              />
+            </div>
+            <div className="filter-selects">
+              <select
+                aria-label="Sort favourite tutors"
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as 'recent' | 'rating')}
+              >
+                <option value="recent">Sort: Recently added</option>
+                <option value="rating">Sort: Highest rated</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="explore-result-meta">
+            <span>
+              <strong>{savedStudents.length}</strong> saved {savedStudents.length === 1 ? 'tutor' : 'tutors'}
+              {query.trim() ? ` matching “${query.trim()}”` : ''}
+            </span>
+          </div>
+
+          {savedStudents.length > 0 ? (
+            <div className="student-grid favorites-grid">
+              {savedStudents.map((student) => {
+                const contract = contracts.find((item) => item.partnerId === String(student.id));
+                const streakBadge = contract?.streakActive ? (
+                  <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>
+                ) : undefined;
+                return (
+                  <StudentCard
+                    key={student.id}
+                    student={student}
+                    streakBadge={streakBadge}
+                    favoriteControl={
+                      <FavoriteButton
+                        active
+                        label={student.name}
+                        onToggle={() => onToggleFavorite(student)}
+                      />
+                    }
+                    onView={() => go(`/profile/${student.id}`)}
+                    onRequest={() => onRequest(student)}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <EmptyState
+              icon={<Bookmark size={24} />}
+              title="No matching favourites"
+              description={`None of your saved tutors match “${query.trim()}”.`}
+              action={<Button variant="outline" size="sm" onClick={() => setQuery('')}>Clear search</Button>}
+            />
+          )}
+        </>
+      ) : (
+        <EmptyState
+          icon={<Bookmark size={26} />}
+          title="No favourite tutors yet"
+          description="Tap the bookmark icon on any tutor card or profile to save them here for quick booking later."
+          action={
+            <Button onClick={() => go('/explore')}>
+              Explore tutors <ArrowRight size={15} />
+            </Button>
+          }
+        />
+      )}
     </>
   );
 }
@@ -1713,12 +2030,16 @@ function Profile({
   account,
   pointsBalance,
   contracts,
+  isFavorite,
+  onToggleFavorite,
   onRequest,
 }: {
   id?: string;
   account: DemoAccount;
   pointsBalance: number;
   contracts: StudyBuddyContract[];
+  isFavorite: (studentId: number) => boolean;
+  onToggleFavorite: (student: Student) => void;
   onRequest: (student: Student) => void;
 }) {
   const own = !id || id === 'me' || Number(id) === account.id;
@@ -1730,7 +2051,7 @@ function Profile({
   const partnerContract = !own ? contracts.find((item) => item.partnerId === String(student.id)) : undefined;
   const ownActiveStreaks = own ? contracts.filter((item) => item.streakActive).length : 0;
   const ownAvailability = useMemo(() => own ? formatAvailabilitySummary(loadAvailability()) : null, [own]);
-  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && account.role === 'learner' && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own && account.role === 'learner' ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
+  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && account.role === 'learner' && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <><FavoriteButton active={isFavorite(student.id)} label={student.name} onToggle={() => onToggleFavorite(student)} /><Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button></>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own && account.role === 'learner' ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
 }
 
 function Messages() {
@@ -1761,7 +2082,8 @@ function App() {
   const [role, setRole] = useState<DemoRole>(() => getCurrentRole());
   const [, setDataVersion] = useState(0);
   const [request, setRequest] = useState<Student | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const { favorites, isFavorite, toggleFavorite, restoreFavorite } = useFavorites();
 
   useEffect(() => {
     return subscribeToDataChanges(() => {
@@ -1772,11 +2094,32 @@ function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4000);
+    const timer = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const showToast = (message: string) => setToast(message);
+  const showToast = (message: string, undo?: { label?: string; action: () => void }) => {
+    setToast({
+      message,
+      undoLabel: undo?.label,
+      onUndo: undo?.action,
+    });
+  };
+
+  const handleToggleFavorite = (student: Student) => {
+    const result = toggleFavorite(student.id);
+    if (result.added) {
+      showToast(`Saved ${student.name} to your favourite tutors.`);
+    } else {
+      showToast(`Removed ${student.name} from favourites.`, {
+        label: 'Undo',
+        action: () => {
+          restoreFavorite(student.id, result.previousIndex);
+          showToast(`Restored ${student.name} to your favourite tutors.`);
+        },
+      });
+    }
+  };
 
   const account = getDemoAccount(role);
   const accountSessions = listSessionsForAccount(account);
@@ -1854,7 +2197,18 @@ function App() {
 
   const isPublic = ['/', '/explore', '/how-it-works', '/login', '/signup'].includes(path);
   if (path === '/') return <Landing />;
-  if (path === '/explore') return <Explore account={account} onSwitchRole={handleSwitchRole} />;
+  if (path === '/explore') {
+    return (
+      <Explore
+        account={account}
+        onSwitchRole={handleSwitchRole}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
+        toast={toast}
+        onDismissToast={() => setToast(null)}
+      />
+    );
+  }
   if (path === '/how-it-works') return <HowItWorks />;
   if (path === '/login') return <Auth mode="login" />;
   if (path === '/signup') return <Auth mode="signup" />;
@@ -1867,6 +2221,9 @@ function App() {
         pointsBalance={pointsBalance}
         contracts={contracts}
         bounties={bounties}
+        favoriteIds={favorites}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
         onLogBuddySession={handleLogBuddySession}
         onStartContract={handleStartContract}
         onRequest={setRequest}
@@ -1875,7 +2232,17 @@ function App() {
     : path === '/matches' ? (
       <Matches
         contracts={contracts}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
         onStartContract={handleStartContract}
+        onRequest={setRequest}
+      />
+    )
+    : path === '/favorites' ? (
+      <FavoritesPage
+        favoriteIds={favorites}
+        contracts={contracts}
+        onToggleFavorite={handleToggleFavorite}
         onRequest={setRequest}
       />
     )
@@ -1911,6 +2278,8 @@ function App() {
         account={account}
         pointsBalance={pointsBalance}
         contracts={contracts}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
         onRequest={setRequest}
       />
     )
@@ -1919,6 +2288,8 @@ function App() {
         account={account}
         pointsBalance={pointsBalance}
         contracts={contracts}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
         onRequest={setRequest}
       />
     )
@@ -1929,6 +2300,9 @@ function App() {
         pointsBalance={pointsBalance}
         contracts={contracts}
         bounties={bounties}
+        favoriteIds={favorites}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
         onLogBuddySession={handleLogBuddySession}
         onStartContract={handleStartContract}
         onRequest={setRequest}
@@ -1939,6 +2313,7 @@ function App() {
       path={path}
       account={account}
       pendingCount={pendingCount}
+      favoritesCount={favorites.length}
       onSwitchRole={handleSwitchRole}
       title={isPublic ? undefined : undefined}
     >
@@ -1951,15 +2326,7 @@ function App() {
           onClose={() => setRequest(null)}
         />
       )}
-      {toast && (
-        <div className="toast-banner" role="status" aria-live="polite">
-          <Sparkles size={15} />
-          <span>{toast}</span>
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </AppLayout>
   );
 }

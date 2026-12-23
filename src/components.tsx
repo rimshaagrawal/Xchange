@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { ArrowRight, Bookmark, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
 import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mock';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
@@ -45,8 +45,36 @@ export function Modal({ title, children, onClose }: { title: string; children: R
   return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><div className="modal-head"><h3>{title}</h3><button className="icon-button" onClick={onClose}><X size={18} /></button></div>{children}</div></div>;
 }
 
-export function StudentCard({ student, onRequest, onView, streakBadge }: { student: Student; onRequest: () => void; onView: () => void; streakBadge?: ReactNode }) {
-  return <Card className="student-card"><div className="student-top"><Avatar initials={student.initials} tone={student.accent} size="lg" /><div className="student-identity"><div className="student-name">{student.name}{student.verified && <span className="verified"><Check size={11} /></span>}</div><div>{student.branch} · {student.year}</div><Stars rating={student.rating} /></div><button className="icon-button"><ChevronDown size={18} /></button></div><div className="skill-row">{student.skills.map((skill) => <Badge key={skill} tone={student.accent}>{skill}</Badge>)}{streakBadge}</div><p className="student-role">{student.role}</p><div className="student-meta"><span><Clock3 size={14} /> {student.availability}</span><strong>{student.points} pts<span>/hr</span></strong></div><div className="card-actions"><Button variant="outline" size="sm" onClick={onView}>View profile</Button><Button size="sm" onClick={onRequest}>Request session</Button></div></Card>;
+export function StudentCard({
+  student,
+  onRequest,
+  onView,
+  streakBadge,
+  favoriteControl,
+}: {
+  student: Student;
+  onRequest: () => void;
+  onView: () => void;
+  streakBadge?: ReactNode;
+  favoriteControl?: ReactNode;
+}) {
+  return (
+    <Card className="student-card">
+      <div className="student-top">
+        <Avatar initials={student.initials} tone={student.accent} size="lg" />
+        <div className="student-identity">
+          <div className="student-name">{student.name}{student.verified && <span className="verified"><Check size={11} /></span>}</div>
+          <div>{student.branch} · {student.year}</div>
+          <Stars rating={student.rating} />
+        </div>
+        {favoriteControl || <button className="icon-button"><ChevronDown size={18} /></button>}
+      </div>
+      <div className="skill-row">{student.skills.map((skill) => <Badge key={skill} tone={student.accent}>{skill}</Badge>)}{streakBadge}</div>
+      <p className="student-role">{student.role}</p>
+      <div className="student-meta"><span><Clock3 size={14} /> {student.availability}</span><strong>{student.points} pts<span>/hr</span></strong></div>
+      <div className="card-actions"><Button variant="outline" size="sm" onClick={onView}>View profile</Button><Button size="sm" onClick={onRequest}>Request session</Button></div>
+    </Card>
+  );
 }
 
 export function EmptyState({ icon, title, description, action }: { icon?: ReactNode; title: string; description: string; action?: ReactNode }) {
@@ -341,11 +369,15 @@ export function StudyBuddyOrbitPicker({
   contracts,
   onStartContract,
   onRequestSession,
+  isFavorite,
+  onToggleFavorite,
 }: {
   students: Student[];
   contracts: StudyBuddyContract[];
   onStartContract: (student: Student) => void;
   onRequestSession: (student: Student) => void;
+  isFavorite?: (studentId: number) => boolean;
+  onToggleFavorite?: (student: Student) => void;
 }) {
   const [filter, setFilter] = useState<OrbitFilter>('all');
   const [rotation, setRotation] = useState(0);
@@ -610,7 +642,7 @@ export function StudyBuddyOrbitPicker({
           <div className={`orbit-result ${justLocked ? 'result-pulse' : ''}`}>
             <div className="orbit-result-head">
               <Avatar initials={activePeer.initials} tone={activePeer.accent} size="lg" />
-              <div>
+              <div className="orbit-result-info">
                 <div className="orbit-result-name">
                   <strong>{activePeer.name}</strong>
                   {activePeer.verified && <span className="verified"><Check size={11} /></span>}
@@ -622,6 +654,13 @@ export function StudyBuddyOrbitPicker({
                   <span><ShieldCheck size={13} /> {activePeer.sessions} swaps</span>
                 </div>
               </div>
+              {onToggleFavorite && (
+                <FavoriteButton
+                  active={Boolean(isFavorite?.(activePeer.id))}
+                  label={activePeer.name}
+                  onToggle={() => onToggleFavorite(activePeer)}
+                />
+              )}
             </div>
 
             <div className="orbit-skill-rows">
@@ -759,5 +798,147 @@ export function BountyCard({
         )}
       </div>
     </Card>
+  );
+}
+
+/* ---------------- Favourite Tutors (localStorage: xchange-favorites) ---------------- */
+
+export const FAVORITES_STORAGE_KEY = 'xchange-favorites';
+const FAVORITES_CHANGE_EVENT = 'xchange-favorites-changed';
+
+function normalizeFavoriteIds(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  const result: number[] = [];
+  for (const item of raw) {
+    const id = typeof item === 'number' ? item : typeof item === 'string' && /^\d+$/.test(item) ? Number(item) : NaN;
+    if (Number.isInteger(id) && id > 0 && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+function readFavorites(): number[] {
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    return normalizeFavoriteIds(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+function writeFavorites(ids: number[]): void {
+  const safe = normalizeFavoriteIds(ids);
+  try {
+    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(safe));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+  window.dispatchEvent(new CustomEvent(FAVORITES_CHANGE_EVENT, { detail: safe }));
+}
+
+export function useFavorites(): {
+  favorites: number[];
+  isFavorite: (studentId: number) => boolean;
+  toggleFavorite: (studentId: number) => { added: boolean; previousIndex: number };
+  restoreFavorite: (studentId: number, index?: number) => void;
+} {
+  const [favorites, setFavorites] = useState<number[]>(() => readFavorites());
+
+  useEffect(() => {
+    const handleLocal = (event: Event) => {
+      const detail = (event as CustomEvent<number[]>).detail;
+      setFavorites(Array.isArray(detail) ? detail : readFavorites());
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === FAVORITES_STORAGE_KEY) {
+        setFavorites(readFavorites());
+      }
+    };
+    window.addEventListener(FAVORITES_CHANGE_EVENT, handleLocal);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(FAVORITES_CHANGE_EVENT, handleLocal);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const isFavorite = useCallback(
+    (studentId: number) => favorites.includes(studentId),
+    [favorites]
+  );
+
+  const toggleFavorite = useCallback((studentId: number) => {
+    const current = readFavorites();
+    const existingIndex = current.indexOf(studentId);
+    if (existingIndex !== -1) {
+      const next = current.filter((id) => id !== studentId);
+      writeFavorites(next);
+      return { added: false, previousIndex: existingIndex };
+    }
+    const next = [studentId, ...current];
+    writeFavorites(next);
+    return { added: true, previousIndex: -1 };
+  }, []);
+
+  const restoreFavorite = useCallback((studentId: number, index = 0) => {
+    const current = readFavorites().filter((id) => id !== studentId);
+    const insertAt = Math.min(Math.max(0, index), current.length);
+    const next = [...current.slice(0, insertAt), studentId, ...current.slice(insertAt)];
+    writeFavorites(next);
+  }, []);
+
+  return { favorites, isFavorite, toggleFavorite, restoreFavorite };
+}
+
+export function FavoriteButton({
+  active,
+  label,
+  onToggle,
+  size = 'md',
+  className = '',
+}: {
+  active: boolean;
+  label: string;
+  onToggle: () => void;
+  size?: 'sm' | 'md';
+  className?: string;
+}) {
+  const [popping, setPopping] = useState(false);
+  const popTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (popTimerRef.current !== null) window.clearTimeout(popTimerRef.current);
+  }, []);
+
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    event.preventDefault();
+    if (!active) {
+      setPopping(true);
+      if (popTimerRef.current !== null) window.clearTimeout(popTimerRef.current);
+      popTimerRef.current = window.setTimeout(() => setPopping(false), 320);
+    }
+    onToggle();
+  };
+
+  const actionLabel = active
+    ? `Remove ${label} from favourite tutors`
+    : `Save ${label} to favourite tutors`;
+
+  return (
+    <button
+      type="button"
+      className={`favorite-btn favorite-btn-${size} ${active ? 'active' : ''} ${popping ? 'pop' : ''} ${className}`}
+      aria-label={actionLabel}
+      aria-pressed={active}
+      title={active ? 'Saved in favourites' : 'Save to favourites'}
+      onClick={handleClick}
+    >
+      <Bookmark size={size === 'sm' ? 15 : 17} fill={active ? 'currentColor' : 'none'} />
+    </button>
   );
 }
