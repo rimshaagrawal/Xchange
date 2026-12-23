@@ -38,6 +38,33 @@ export type Session = {
   location: string;
 };
 
+export type StudyBuddyContract = {
+  id: string;
+  partnerId: string;
+  partnerName: string;
+  partnerAvatar?: string;
+  skills: string[];
+  completedSessions: number;
+  targetSessions: number;
+  streakActive: boolean;
+  bonusMultiplier: number;
+  lastSessionDate: string;
+};
+
+export type BountyItem = {
+  id: string;
+  title: string;
+  courseCode?: string;
+  topic: string;
+  description: string;
+  postedBy: string;
+  rewardPoints: number;
+  urgency: 'urgent' | 'exam-week' | 'standard';
+  deadline: string;
+  status: 'open' | 'claimed' | 'solved';
+  claimedBy?: string;
+};
+
 export const categories = ['All skills', 'Programming', 'Design', 'AI & ML', 'Business', 'Languages', 'Music'];
 
 export const skills: Skill[] = [
@@ -104,4 +131,107 @@ export const notifications = [
   { id: 2, icon: 'Sparkles', title: 'A new match is ready for you', body: 'Ishaan can help with Python for ML', time: '2h', unread: true },
   { id: 3, icon: 'MessageCircle', title: 'Rohan replied to your doubt', body: 'Why does my React list re-render...', time: '5h', unread: false },
   { id: 4, icon: 'Coins', title: 'You earned 10 points', body: 'Your answer was marked helpful', time: 'Yesterday', unread: false },
+];
+
+export const initialStudyBuddyContracts: StudyBuddyContract[] = [
+  {
+    id: 'buddy-maya-2',
+    partnerId: '2',
+    partnerName: 'Maya Shah',
+    partnerAvatar: 'MS',
+    skills: ['Figma product design', 'React & TypeScript'],
+    completedSessions: 4,
+    targetSessions: 3,
+    streakActive: true,
+    bonusMultiplier: 1.1,
+    lastSessionDate: 'Yesterday',
+  },
+  {
+    id: 'buddy-aarav-1',
+    partnerId: '1',
+    partnerName: 'Aarav Mehta',
+    partnerAvatar: 'AM',
+    skills: ['React & TypeScript', 'Data structures'],
+    completedSessions: 2,
+    targetSessions: 3,
+    streakActive: false,
+    bonusMultiplier: 1.1,
+    lastSessionDate: '2 days ago',
+  },
+  {
+    id: 'buddy-ishaan-3',
+    partnerId: '3',
+    partnerName: 'Ishaan Rao',
+    partnerAvatar: 'IR',
+    skills: ['Python for ML', 'Data structures'],
+    completedSessions: 1,
+    targetSessions: 3,
+    streakActive: false,
+    bonusMultiplier: 1.1,
+    lastSessionDate: 'Sep 11',
+  },
+];
+
+export const initialBounties: BountyItem[] = [
+  {
+    id: 'bounty-1',
+    title: 'Debug memoization table in bottom-up knapsack',
+    courseCode: 'CS 201',
+    topic: 'Dynamic programming',
+    description: 'My transition loop passes tiny samples but returns off-by-one values when item weights repeat. Need a 15-min walkthrough before submission.',
+    postedBy: 'Nisha Patel',
+    rewardPoints: 60,
+    urgency: 'urgent',
+    deadline: 'Tonight 11:00 PM',
+    status: 'open',
+  },
+  {
+    id: 'bounty-2',
+    title: 'Verify eigenvalue & diagonalization proof steps',
+    courseCode: 'MATH 104',
+    topic: 'Linear algebra',
+    description: 'Stuck proving why algebraic multiplicity equals geometric multiplicity for a symmetric matrix case on the midterm review sheet.',
+    postedBy: 'Rohan Das',
+    rewardPoints: 75,
+    urgency: 'exam-week',
+    deadline: 'In 3h',
+    status: 'open',
+  },
+  {
+    id: 'bounty-3',
+    title: 'Backpropagation Jacobian chain rule sanity check',
+    courseCode: 'AI 302',
+    topic: 'Machine learning',
+    description: 'Need someone to verify matrix dimensions for the softmax + cross-entropy gradient derivation before tomorrow’s quiz.',
+    postedBy: 'Leena Roy',
+    rewardPoints: 90,
+    urgency: 'exam-week',
+    deadline: 'Tomorrow 5:00 PM',
+    status: 'open',
+  },
+  {
+    id: 'bounty-4',
+    title: 'Interactive Figma variant states breaking on hover',
+    courseCode: 'DES 210',
+    topic: 'Figma prototyping',
+    description: 'My card component resets scroll position when switching between default and expanded hover states.',
+    postedBy: 'Maya Shah',
+    rewardPoints: 45,
+    urgency: 'urgent',
+    deadline: 'Tomorrow 9:00 AM',
+    status: 'claimed',
+    claimedBy: 'Jordan Davis',
+  },
+  {
+    id: 'bounty-5',
+    title: 'Fix stale closure inside debounced React search hook',
+    courseCode: 'CS 108',
+    topic: 'React hooks',
+    description: 'Search API fires with the previous query string whenever typing fast. Looking for the cleanest custom hook pattern.',
+    postedBy: 'Kabir Sen',
+    rewardPoints: 35,
+    urgency: 'standard',
+    deadline: 'Fri 6:00 PM',
+    status: 'open',
+  },
 ];

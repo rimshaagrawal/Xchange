@@ -3,11 +3,29 @@ import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Code2, Coins, Compass, Copy, Edit3, FileText, Filter, Flag, Heart, Home, Image, Info, Laptop, Lightbulb,
   Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic2, MoreHorizontal, PenTool,
-  Plus, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
+  Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
 } from 'lucide-react';
-import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, Button, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, WeeklyCalendar } from '@/components';
+import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
-import { categories, communities, leaderboard, notifications, pods, questions, sessions, skills, students, transactions, type Session, type Student } from '@/data/mock';
+import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type Student } from '@/data/mock';
+import {
+  createSessionRequest,
+  getCurrentRole,
+  getDemoAccount,
+  getSessionById,
+  listSessionsForAccount,
+  resetDemoSessions,
+  respondToSessionRequest,
+  subscribeToDataChanges,
+  switchDemoRole,
+} from '@/lib/api';
+import {
+  LEARNING_GOAL_OPTIONS,
+  type DemoAccount,
+  type DemoRole,
+  type LearningGoalType,
+  type SessionRecord,
+} from '@/lib/types';
 
 const navGroups = [
   { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
@@ -35,17 +53,246 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
   return <div className="public-shell"><LandingNav />{children}<footer className="public-footer"><div><Logo light /><p>Peer learning, powered by campus.</p></div><div className="footer-links"><div><strong>Explore</strong><button onClick={() => go('/explore')}>Find a skill</button><button onClick={() => go('/communities')}>Communities</button></div><div><strong>Company</strong><button onClick={() => go('/how-it-works')}>How it works</button><button onClick={() => go('/how-it-works#safety')}>Trust & safety</button></div><div><strong>Get started</strong><button onClick={() => go('/signup')}>Create account</button><button onClick={() => go('/login')}>Log in</button></div></div><div className="footer-bottom"><span>© 2026 Xchange</span><span>Built for curious campuses</span></div></footer></div>;
 }
 
-function Sidebar({ path }: { path: string }) {
-  return <aside className="sidebar"><div className="side-logo"><Logo light /></div><div className="profile-mini"><Avatar initials="JD" tone="cream" /><div><strong>Jordan Davis</strong><span>3rd year · CS</span></div><ChevronDown size={14} /></div><div className="side-nav">{navGroups.map((group) => <div key={group.label} className="nav-group"><span className="nav-label">{group.label}</span>{group.items.map((item) => { const Icon = item.icon; const active = path === item.path || (item.path !== '/dashboard' && path.startsWith(item.path)); return <button key={item.path} className={`side-link ${active ? 'active' : ''}`} onClick={() => go(item.path)}><Icon size={17} /><span>{item.label}</span>{item.label === 'Messages' && <span className="side-count">2</span>}</button>; })}</div>)}</div><div className="side-bottom"><div className="streak-card"><div className="streak-icon"><Zap size={16} fill="currentColor" /></div><div><strong>4 day streak</strong><span>Keep the momentum</span></div></div><button className="side-link" onClick={() => go('/admin')}><ShieldCheck size={17} /><span>Admin view</span></button></div></aside>;
+function DemoRoleSwitcher({ role, onSwitch, compact = false }: { role: DemoRole; onSwitch: (next: DemoRole) => void; compact?: boolean }) {
+  return (
+    <div className={`demo-switcher ${compact ? 'compact' : ''}`} role="group" aria-label="Switch demo account">
+      <span className="demo-switcher-label">Demo view</span>
+      <div className="demo-switcher-pills">
+        <button
+          type="button"
+          className={role === 'learner' ? 'active' : ''}
+          aria-pressed={role === 'learner'}
+          onClick={() => onSwitch('learner')}
+        >
+          <span>Jordan</span>
+          <small>Learner</small>
+        </button>
+        <button
+          type="button"
+          className={role === 'tutor' ? 'active' : ''}
+          aria-pressed={role === 'tutor'}
+          onClick={() => onSwitch('tutor')}
+        >
+          <span>Maya</span>
+          <small>Tutor</small>
+        </button>
+      </div>
+    </div>
+  );
 }
 
-function AppHeader({ title }: { title?: string }) {
+function SidebarNavContent({
+  path,
+  account,
+  pendingCount,
+  onSwitchRole,
+  onNavigate,
+}: {
+  path: string;
+  account: DemoAccount;
+  pendingCount: number;
+  onSwitchRole: (role: DemoRole) => void;
+  onNavigate?: () => void;
+}) {
+  const handleNav = (target: string) => {
+    go(target);
+    onNavigate?.();
+  };
+  return (
+    <>
+      <div className="profile-mini">
+        <Avatar initials={account.initials} tone={account.role === 'learner' ? 'cream' : 'pink'} />
+        <div>
+          <strong>{account.name}</strong>
+          <span>{account.role === 'learner' ? 'Learner demo' : 'Tutor demo'} · {account.year}</span>
+        </div>
+      </div>
+      <DemoRoleSwitcher role={account.role} onSwitch={(next) => { onSwitchRole(next); onNavigate?.(); }} />
+      <div className="side-nav">
+        {navGroups.map((group) => (
+          <div key={group.label} className="nav-group">
+            <span className="nav-label">{group.label}</span>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = path === item.path || (item.path !== '/dashboard' && path.startsWith(item.path));
+              return (
+                <button
+                  key={item.path}
+                  className={`side-link ${active ? 'active' : ''}`}
+                  onClick={() => handleNav(item.path)}
+                >
+                  <Icon size={17} />
+                  <span>{item.label}</span>
+                  {item.label === 'Messages' && <span className="side-count">2</span>}
+                  {item.label === 'My sessions' && pendingCount > 0 && <span className="side-count">{pendingCount}</span>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="side-bottom">
+        <div className="streak-card">
+          <div className="streak-icon"><Zap size={16} fill="currentColor" /></div>
+          <div><strong>4 day streak</strong><span>Keep the momentum</span></div>
+        </div>
+        <button className="side-link" onClick={() => handleNav('/admin')}>
+          <ShieldCheck size={17} />
+          <span>Admin view</span>
+        </button>
+      </div>
+    </>
+  );
+}
+
+function Sidebar({
+  path,
+  account,
+  pendingCount,
+  onSwitchRole,
+}: {
+  path: string;
+  account: DemoAccount;
+  pendingCount: number;
+  onSwitchRole: (role: DemoRole) => void;
+}) {
+  return (
+    <aside className="sidebar">
+      <div className="side-logo"><Logo light /></div>
+      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} onSwitchRole={onSwitchRole} />
+    </aside>
+  );
+}
+
+function AppHeader({
+  title,
+  account,
+  onSwitchRole,
+  onOpenMobileMenu,
+}: {
+  title?: string;
+  account: DemoAccount;
+  onSwitchRole: (role: DemoRole) => void;
+  onOpenMobileMenu: () => void;
+}) {
   const [open, setOpen] = useState(false);
-  return <header className="app-header"><div className="mobile-app-logo"><Logo /></div><div className="header-context">{title && <span>{title}</span>}</div><div className="header-actions"><div className="header-search"><Search size={16} /><input placeholder="Search campus" /></div><button className="header-icon" onClick={() => go('/notifications')}><Bell size={18} /><span className="notification-dot" /></button><button className="header-avatar" onClick={() => setOpen(!open)}><Avatar initials="JD" tone="cola" size="sm" /><ChevronDown size={14} /></button>{open && <div className="account-menu"><div className="account-menu-head"><Avatar initials="JD" tone="cola" /><div><strong>Jordan Davis</strong><span>jordan@northbridge.edu</span></div></div><button onClick={() => go('/profile')}><UserRound size={15} /> My profile</button><button onClick={() => go('/settings')}><SettingsIcon size={15} /> Settings</button><button className="danger-link" onClick={() => go('/')}><LogOut size={15} /> Log out</button></div>}</div></header>;
+  return (
+    <header className="app-header">
+      <div className="header-left-group">
+        <button
+          type="button"
+          className="mobile-app-menu"
+          aria-label="Open navigation menu"
+          onClick={onOpenMobileMenu}
+        >
+          <Menu size={20} />
+        </button>
+        <div className="mobile-app-logo"><Logo /></div>
+        {title && <div className="header-context"><span>{title}</span></div>}
+      </div>
+      <div className="header-actions">
+        <button
+          type="button"
+          className="header-role-chip"
+          onClick={() => onSwitchRole(account.role === 'learner' ? 'tutor' : 'learner')}
+          title={`Switch to ${account.role === 'learner' ? 'Maya Shah (Tutor)' : 'Jordan Davis (Learner)'}`}
+        >
+          <span className="role-dot" />
+          <span>{account.name.split(' ')[0]} · {account.role === 'learner' ? 'Learner' : 'Tutor'}</span>
+          <RotateCcw size={12} />
+        </button>
+        <div className="header-search"><Search size={16} /><input placeholder="Search campus" /></div>
+        <button className="header-icon" onClick={() => go('/notifications')} aria-label="Notifications"><Bell size={18} /><span className="notification-dot" /></button>
+        <button className="header-avatar" onClick={() => setOpen(!open)} aria-label="Account menu">
+          <Avatar initials={account.initials} tone={account.accent} size="sm" />
+          <ChevronDown size={14} />
+        </button>
+        {open && (
+          <div className="account-menu">
+            <div className="account-menu-head">
+              <Avatar initials={account.initials} tone={account.accent} />
+              <div>
+                <strong>{account.name}</strong>
+                <span>{account.email}</span>
+              </div>
+            </div>
+            <button onClick={() => { onSwitchRole(account.role === 'learner' ? 'tutor' : 'learner'); setOpen(false); }}>
+              <RotateCcw size={15} /> Switch to {account.role === 'learner' ? 'Maya (Tutor)' : 'Jordan (Learner)'}
+            </button>
+            <button onClick={() => { go('/profile'); setOpen(false); }}><UserRound size={15} /> My profile</button>
+            <button onClick={() => { go('/settings'); setOpen(false); }}><SettingsIcon size={15} /> Settings</button>
+            <button className="danger-link" onClick={() => { go('/'); setOpen(false); }}><LogOut size={15} /> Log out</button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
 }
 
-function AppLayout({ path, children, title }: { path: string; children: React.ReactNode; title?: string }) {
-  return <div className="app-shell"><Sidebar path={path} /><main className="app-main"><AppHeader title={title} /><div className="app-content">{children}</div></main></div>;
+function AppLayout({
+  path,
+  account,
+  pendingCount,
+  onSwitchRole,
+  children,
+  title,
+}: {
+  path: string;
+  account: DemoAccount;
+  pendingCount: number;
+  onSwitchRole: (role: DemoRole) => void;
+  children: React.ReactNode;
+  title?: string;
+}) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
+  return (
+    <div className="app-shell">
+      <Sidebar path={path} account={account} pendingCount={pendingCount} onSwitchRole={onSwitchRole} />
+      {mobileMenuOpen && (
+        <div className="mobile-drawer-backdrop" onMouseDown={() => setMobileMenuOpen(false)}>
+          <aside className="mobile-drawer" onMouseDown={(event) => event.stopPropagation()} aria-label="Mobile navigation">
+            <div className="mobile-drawer-head">
+              <Logo light />
+              <button
+                type="button"
+                className="mobile-drawer-close"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <SidebarNavContent
+              path={path}
+              account={account}
+              pendingCount={pendingCount}
+              onSwitchRole={onSwitchRole}
+              onNavigate={() => setMobileMenuOpen(false)}
+            />
+          </aside>
+        </div>
+      )}
+      <main className="app-main">
+        <AppHeader
+          title={title}
+          account={account}
+          onSwitchRole={onSwitchRole}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
+        <div className="app-content">{children}</div>
+      </main>
+    </div>
+  );
 }
 
 function Landing() {
@@ -56,13 +303,13 @@ function Landing() {
 function ArrowUpRightIcon() { return <ArrowRight size={18} className="arrow-up-right" />; }
 function QuoteIcon() { return <span className="quote-symbol">“</span>; }
 
-function Explore() {
+function Explore({ account, onSwitchRole }: { account: DemoAccount; onSwitchRole: (role: DemoRole) => void }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All skills');
   const [level, setLevel] = useState('All levels');
   const [request, setRequest] = useState<Student | null>(null);
   const filtered = students.filter((student) => (category === 'All skills' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.category === category)) && (level === 'All levels' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.level === level)) && `${student.name} ${student.skills.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
-  return <PublicLayout><div className="public-page"><PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go('/signup')}>Share your skills <ArrowRight size={15} /></Button>} /><div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div><div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div><div className="student-grid">{filtered.map((student) => <StudentCard key={student.id} student={student} onRequest={() => setRequest(student)} onView={() => go(`/profile/${student.id}`)} />)}</div>{filtered.length === 0 && <EmptyState title="No matches yet" description="Try a broader search or another skill category." action={<Button variant="outline" onClick={() => { setQuery(''); setCategory('All skills'); }}>Clear filters</Button>} />}</div>{request && <RequestModal student={request} onClose={() => setRequest(null)} />}</PublicLayout>;
+  return <PublicLayout><div className="public-page"><PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go('/signup')}>Share your skills <ArrowRight size={15} /></Button>} /><div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div><div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div><div className="student-grid">{filtered.map((student) => <StudentCard key={student.id} student={student} onRequest={() => setRequest(student)} onView={() => go(`/profile/${student.id}`)} />)}</div>{filtered.length === 0 && <EmptyState title="No matches yet" description="Try a broader search or another skill category." action={<Button variant="outline" onClick={() => { setQuery(''); setCategory('All skills'); }}>Clear filters</Button>} />}</div>{request && <RequestModal student={request} account={account} onSwitchRole={onSwitchRole} onClose={() => setRequest(null)} />}</PublicLayout>;
 }
 
 const DURATION_OPTIONS = [
@@ -71,12 +318,200 @@ const DURATION_OPTIONS = [
   { value: 60, label: '60 minutes', note: 'Deep dive' },
 ] as const;
 
-function RequestModal({ student, onClose }: { student: Student; onClose: () => void }) {
-  const [sent, setSent] = useState(false);
+function RequestModal({
+  student,
+  account,
+  onSwitchRole,
+  onClose,
+}: {
+  student: Student;
+  account: DemoAccount;
+  onSwitchRole?: (role: DemoRole) => void;
+  onClose: () => void;
+}) {
+  const [created, setCreated] = useState<SessionRecord | null>(null);
   const [selectedSkill, setSelectedSkill] = useState(student.skills[0]);
   const [duration, setDuration] = useState<15 | 30 | 60>(30);
+  const [learningGoal, setLearningGoal] = useState<LearningGoalType | ''>('');
+  const [topic, setTopic] = useState('');
+  const [goalDescription, setGoalDescription] = useState('');
+  const [bookingNote, setBookingNote] = useState('');
+  const [error, setError] = useState('');
   const estimatedPoints = Math.round((student.points * duration) / 60);
-  return <Modal title={sent ? 'Request sent' : `Learn with ${student.name.split(' ')[0]}`} onClose={onClose}>{sent ? <div className="success-modal"><div className="success-icon"><Check size={24} /></div><h3>You’re on their radar.</h3><p>We’ll let {student.name.split(' ')[0]} know you’re interested in a {duration}-minute session about {selectedSkill}.</p><div className="booking-summary confirmed"><div><span>Topic</span><strong>{selectedSkill}</strong></div><div><span>Duration</span><strong>{duration} minutes</strong></div><div><span>Estimated points</span><strong>{estimatedPoints} pts</strong></div></div><Button onClick={onClose}>Done</Button></div> : <><div className="request-profile"><Avatar initials={student.initials} tone={student.accent} size="lg" /><div><strong>{student.name}</strong><span>{selectedSkill} · {student.points} points/hour</span></div><Stars rating={student.rating} /></div><label className="field-label">What would you like to learn?</label><select className="field" value={selectedSkill} onChange={(event) => setSelectedSkill(event.target.value)}>{student.skills.map((skill) => <option key={skill} value={skill}>{skill}</option>)}</select><label className="field-label">Session duration <span>{estimatedPoints} pts est.</span></label><div className="duration-grid" role="group" aria-label="Session duration">{DURATION_OPTIONS.map((option) => <button key={option.value} type="button" aria-pressed={duration === option.value} className={`duration-option ${duration === option.value ? 'selected' : ''}`} onClick={() => setDuration(option.value)}><strong>{option.label}</strong><span>{option.note}</span></button>)}</div><label className="field-label">Add a note <span>Optional</span></label><textarea className="field textarea" placeholder="Tell them what you’re working on..." /><div className="booking-summary"><span className="card-eyebrow">Booking summary</span><div><span>Session with</span><strong>{student.name}</strong></div><div><span>Topic</span><strong>{selectedSkill}</strong></div><div><span>Duration</span><strong>{duration} minutes</strong></div><div><span>Next available</span><strong>{student.availability}</strong></div><div className="summary-total"><span>Estimated exchange</span><strong>{estimatedPoints} pts</strong></div></div><div className="modal-actions"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => setSent(true)}>Send request <Send size={15} /></Button></div></>}</Modal>;
+  const isSelf = account.id === student.id;
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isSelf) {
+      setError('Switch to the learner demo view (Jordan Davis) to request a session with yourself.');
+      return;
+    }
+    if (!learningGoal) {
+      setError('Please select what you want to achieve in this session.');
+      return;
+    }
+    if (!topic.trim()) {
+      setError('Please enter a topic so your tutor can prepare.');
+      return;
+    }
+    setError('');
+    const result = createSessionRequest(
+      {
+        tutorId: student.id,
+        skill: selectedSkill,
+        durationMinutes: duration,
+        learningGoal,
+        topic,
+        goalDescription,
+        bookingNote,
+      },
+      account
+    );
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setCreated(result.session);
+  };
+
+  return (
+    <Modal title={created ? 'Request sent' : `Learn with ${student.name.split(' ')[0]}`} onClose={onClose}>
+      {created ? (
+        <div className="success-modal">
+          <div className="success-icon"><Check size={24} /></div>
+          <h3>You’re on their radar.</h3>
+          <p>
+            Saved as a pending request for {student.name.split(' ')[0]}. Switch to the tutor view anytime to review and accept it.
+          </p>
+          <div className="booking-summary confirmed">
+            <div><span>Skill</span><strong>{created.skill}</strong></div>
+            <div><span>Learning goal</span><strong>{created.learningGoal}</strong></div>
+            <div><span>Topic</span><strong>{created.topic}</strong></div>
+            {created.goalDescription && <div><span>Details</span><strong>{created.goalDescription}</strong></div>}
+            {created.bookingNote && <div><span>Note</span><strong>{created.bookingNote}</strong></div>}
+            <div><span>Duration</span><strong>{created.durationMinutes} minutes</strong></div>
+            <div><span>Estimated points</span><strong>{created.points} pts</strong></div>
+          </div>
+          <div className="modal-actions centered">
+            <Button variant="outline" onClick={onClose}>Done</Button>
+            <Button onClick={() => { onClose(); go('/sessions?tab=pending'); }}>View pending request <ArrowRight size={15} /></Button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit}>
+          <div className="request-profile">
+            <Avatar initials={student.initials} tone={student.accent} size="lg" />
+            <div>
+              <strong>{student.name}</strong>
+              <span>{selectedSkill} · {student.points} points/hour</span>
+            </div>
+            <Stars rating={student.rating} />
+          </div>
+          {isSelf && (
+            <div className="form-inline-banner">
+              <Info size={15} />
+              <span>You’re currently viewing as {account.name} (Tutor).</span>
+              {onSwitchRole && (
+                <button type="button" onClick={() => { onSwitchRole('learner'); setError(''); }}>
+                  Switch to Jordan
+                </button>
+              )}
+            </div>
+          )}
+          <label className="field-label">What would you like to learn?</label>
+          <select className="field" value={selectedSkill} onChange={(event) => setSelectedSkill(event.target.value)}>
+            {student.skills.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
+          </select>
+
+          <label className="field-label">Learning goal <span className="required-mark">Required</span></label>
+          <div className="goal-grid" role="group" aria-label="Learning goal">
+            {LEARNING_GOAL_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={learningGoal === option.value}
+                className={`goal-option ${learningGoal === option.value ? 'selected' : ''}`}
+                onClick={() => { setLearningGoal(option.value); if (error) setError(''); }}
+              >
+                <strong>{option.value}</strong>
+                <span>{option.hint}</span>
+              </button>
+            ))}
+          </div>
+
+          <label className="field-label" htmlFor="booking-topic">
+            Topic <span className="required-mark">Required</span>
+          </label>
+          <input
+            id="booking-topic"
+            className="field"
+            value={topic}
+            onChange={(event) => { setTopic(event.target.value); if (error) setError(''); }}
+            placeholder="e.g. Auto layout constraints or binary search trees"
+            maxLength={120}
+          />
+
+          <label className="field-label" htmlFor="booking-goal-desc">
+            Short description <span>Optional</span>
+          </label>
+          <textarea
+            id="booking-goal-desc"
+            className="field textarea"
+            value={goalDescription}
+            onChange={(event) => setGoalDescription(event.target.value)}
+            placeholder="Briefly share what you’ve tried or what outcome you’re hoping for..."
+            maxLength={300}
+          />
+
+          <label className="field-label">Session duration <span>{estimatedPoints} pts est.</span></label>
+          <div className="duration-grid" role="group" aria-label="Session duration">
+            {DURATION_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={duration === option.value}
+                className={`duration-option ${duration === option.value ? 'selected' : ''}`}
+                onClick={() => setDuration(option.value)}
+              >
+                <strong>{option.label}</strong>
+                <span>{option.note}</span>
+              </button>
+            ))}
+          </div>
+
+          <label className="field-label" htmlFor="booking-note">
+            Add a note <span>Optional</span>
+          </label>
+          <textarea
+            id="booking-note"
+            className="field textarea"
+            value={bookingNote}
+            onChange={(event) => setBookingNote(event.target.value)}
+            placeholder="Share a link, availability preference, or quick hello..."
+            maxLength={300}
+          />
+
+          <div className="booking-summary">
+            <span className="card-eyebrow">Booking summary</span>
+            <div><span>Session with</span><strong>{student.name}</strong></div>
+            <div><span>Skill</span><strong>{selectedSkill}</strong></div>
+            <div><span>Goal</span><strong>{learningGoal || 'Select a goal'}</strong></div>
+            <div><span>Topic</span><strong>{topic.trim() || 'Enter a topic'}</strong></div>
+            <div><span>Duration</span><strong>{duration} minutes</strong></div>
+            <div><span>Next available</span><strong>{student.availability}</strong></div>
+            <div className="summary-total"><span>Estimated exchange</span><strong>{estimatedPoints} pts</strong></div>
+          </div>
+
+          {error && <p className="form-error" role="alert">{error}</p>}
+
+          <div className="modal-actions">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={isSelf}>Send request <Send size={15} /></Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
 }
 
 function HowItWorks() {
@@ -88,8 +523,71 @@ function Auth({ mode }: { mode: 'login' | 'signup' }) {
   return <div className="auth-shell"><div className="auth-visual"><div className="auth-visual-top"><Logo light /><span>For students, by students.</span></div><div className="auth-visual-copy"><Kicker>Campus is full of teachers</Kicker><h1>Bring your next <em>breakthrough</em> closer.</h1><p>One good conversation can change the way you see a problem.</p></div><div className="auth-quote"><span>“</span><p>The fastest way to learn is to find someone who remembers being where you are.</p><small>Xchange</small></div></div><div className="auth-form-side"><button className="back-button" onClick={() => go('/')}><ArrowLeft size={16} /> Back to home</button><div className="auth-form-wrap"><div className="mobile-auth-logo"><Logo /></div><Kicker>{mode === 'login' ? 'Welcome back' : 'Start your profile'}</Kicker><h1>{mode === 'login' ? 'Good to see you again.' : 'Make your first swap.'}</h1><p className="auth-sub">{mode === 'login' ? 'Pick up where you left off.' : 'Use your college email to join your campus learning network.'}</p>{submitted ? <div className="verification-card"><div className="verification-icon"><Mail size={24} /></div><h3>Check your inbox</h3><p>We sent a demo verification link to your college email. For this prototype, you can continue directly to your dashboard.</p><Button onClick={() => go('/dashboard')}>Continue to dashboard <ArrowRight size={15} /></Button></div> : <form className="auth-form" onSubmit={(event) => { event.preventDefault(); setSubmitted(true); }}><label className="field-label">College email</label><div className="input-with-icon"><Mail size={16} /><input type="email" required placeholder="you@college.edu" /></div>{mode === 'signup' && <><label className="field-label">Your name</label><div className="input-with-icon"><UserRound size={16} /><input required placeholder="What should we call you?" /></div></>}<label className="field-label">Password <span>{mode === 'login' && <button type="button" className="field-link">Forgot password?</button>}</span></label><div className="input-with-icon"><Lock size={16} /><input type="password" required placeholder="At least 8 characters" /></div><Button type="submit" size="lg">{mode === 'login' ? 'Log in' : 'Create my profile'} <ArrowRight size={16} /></Button><div className="auth-divider"><span>or</span></div><Button variant="outline" size="lg" onClick={() => setSubmitted(true)}>Continue with demo account</Button></form>}<p className="auth-switch">{mode === 'login' ? 'New to Xchange?' : 'Already have an account?'} <button onClick={() => go(mode === 'login' ? '/signup' : '/login')}>{mode === 'login' ? 'Create an account' : 'Log in'}</button></p><p className="auth-note"><ShieldCheck size={14} /> Demo college verification · No real email is sent</p></div></div></div>;
 }
 
-function Dashboard({ onRequest }: { onRequest: (student: Student) => void }) {
-  return <><PageTitle eyebrow="Tuesday, 17 September" title="Good morning, Jordan." description="You’re building a lovely learning streak. Here’s what’s happening on campus." action={<Button onClick={() => go('/matches')}>Find a match <ArrowRight size={15} /></Button>} /><div className="dashboard-grid"><Card className="points-card"><div><span className="card-eyebrow">Spendable points</span><strong>275</strong><span className="points-change"><ArrowUpMini /> +45 this week</span></div><div className="points-orbit"><Coins size={22} /></div><div className="points-card-bottom"><span>Reputation score <strong>4.8</strong></span><button onClick={() => go('/wallet')}>View wallet <ArrowRight size={14} /></button></div></Card><Card className="streak-dashboard"><div className="streak-icon large"><Zap size={20} fill="currentColor" /></div><div><span className="card-eyebrow">Your momentum</span><strong>4 day streak</strong><p>Two more sessions to unlock your next badge.</p></div><ProgressBar value={62} tone="pink" /><span className="progress-caption">3 of 5 weekly goal</span></Card><Card className="quick-card"><span className="card-eyebrow">Quick actions</span><div className="quick-actions"><button onClick={() => go('/matches')}><Compass size={18} /><span>Find a match</span></button><button onClick={() => go('/doubts')}><CircleHelp size={18} /><span>Ask a doubt</span></button><button onClick={() => go('/pods')}><Users size={18} /><span>Create a pod</span></button><button onClick={() => go('/settings')}><Clock3 size={18} /><span>Set availability</span></button></div></Card></div><div className="dashboard-columns"><div className="dashboard-main"><SectionHeading title="Upcoming sessions" link="View all" onLink={() => go('/sessions')} /><div className="session-list">{sessions.slice(0, 2).map((session) => <SessionCard key={session.id} session={session} onOpen={() => go(`/sessions/${session.id}`)} />)}</div><SectionHeading title="Recommended for you" link="See all matches" onLink={() => go('/matches')} /><div className="mini-student-grid">{students.slice(0, 2).map((student) => <MiniMatch key={student.id} student={student} onRequest={() => onRequest(student)} />)}</div></div><div className="dashboard-side"><SectionHeading title="Your learning arc" /><Card className="learning-card"><div className="learning-head"><div className="learning-icon"><Laptop size={18} /></div><div><strong>React foundations</strong><span>3 of 6 sessions complete</span></div><MoreHorizontal size={16} /></div><ProgressBar value={50} /><div className="learning-footer"><span>Next: State patterns</span><button onClick={() => go('/sessions')}>Open plan <ArrowRight size={14} /></button></div></Card><SectionHeading title="Campus pulse" link="Leaderboard" onLink={() => go('/leaderboard')} /><Card className="pulse-card"><div className="pulse-top"><div className="pulse-icon"><Trophy size={18} /></div><div><strong>You’re #12 this week</strong><span>Keep sharing to climb higher</span></div></div><div className="leader-mini">{leaderboard.slice(0, 3).map((person) => <div key={person.rank}><span className="rank">{person.rank}</span><Avatar initials={person.initials} tone={person.rank === 1 ? 'cream' : person.rank === 2 ? 'pink' : 'cola'} size="sm" /><span>{person.name}</span><strong>{person.points} pts</strong></div>)}</div></Card></div></div></>;
+function Dashboard({
+  account,
+  sessions,
+  onRequest,
+}: {
+  account: DemoAccount;
+  sessions: SessionRecord[];
+  onRequest: (student: Student) => void;
+}) {
+  const upcoming = sessions.filter((session) => session.status === 'Confirmed');
+  const incomingPending = sessions.filter(
+    (session) => session.status === 'Pending' && session.tutorId === account.id
+  );
+  const firstName = account.name.split(' ')[0];
+  return (
+    <>
+      <PageTitle
+        eyebrow="Tuesday, 17 September"
+        title={`Good morning, ${firstName}.`}
+        description={
+          account.role === 'tutor'
+            ? 'Review incoming learning goals and keep your campus learners moving forward.'
+            : 'You’re building a lovely learning streak. Here’s what’s happening on campus.'
+        }
+        action={<Button onClick={() => go(account.role === 'tutor' ? '/sessions?tab=pending' : '/matches')}>{account.role === 'tutor' ? 'Review requests' : 'Find a match'} <ArrowRight size={15} /></Button>}
+      />
+      {incomingPending.length > 0 && (
+        <div className="match-banner">
+          <div className="match-banner-icon"><Target size={20} /></div>
+          <div>
+            <strong>{incomingPending.length} pending {incomingPending.length === 1 ? 'request needs' : 'requests need'} your review</strong>
+            <span>Check the learner’s goal, topic, and note before accepting or declining.</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => go('/sessions?tab=pending')}>Review now</Button>
+        </div>
+      )}
+      <div className="dashboard-grid">
+        <Card className="points-card"><div><span className="card-eyebrow">Spendable points</span><strong>275</strong><span className="points-change"><ArrowUpMini /> +45 this week</span></div><div className="points-orbit"><Coins size={22} /></div><div className="points-card-bottom"><span>Reputation score <strong>4.8</strong></span><button onClick={() => go('/wallet')}>View wallet <ArrowRight size={14} /></button></div></Card>
+        <Card className="streak-dashboard"><div className="streak-icon large"><Zap size={20} fill="currentColor" /></div><div><span className="card-eyebrow">Your momentum</span><strong>4 day streak</strong><p>Two more sessions to unlock your next badge.</p></div><ProgressBar value={62} tone="pink" /><span className="progress-caption">3 of 5 weekly goal</span></Card>
+        <Card className="quick-card"><span className="card-eyebrow">Quick actions</span><div className="quick-actions"><button onClick={() => go('/matches')}><Compass size={18} /><span>Find a match</span></button><button onClick={() => go('/doubts')}><CircleHelp size={18} /><span>Ask a doubt</span></button><button onClick={() => go('/pods')}><Users size={18} /><span>Create a pod</span></button><button onClick={() => go('/sessions?tab=availability')}><Clock3 size={18} /><span>Set availability</span></button></div></Card>
+      </div>
+      <div className="dashboard-columns">
+        <div className="dashboard-main">
+          <SectionHeading title="Upcoming sessions" link="View all" onLink={() => go('/sessions')} />
+          <div className="session-list">
+            {upcoming.length > 0 ? (
+              upcoming.slice(0, 2).map((session) => (
+                <SessionCard key={session.id} session={session} account={account} onOpen={() => go(`/sessions/${session.id}`)} />
+              ))
+            ) : (
+              <EmptyState icon={<Calendar size={22} />} title="No upcoming sessions" description="Book a skill swap or accept a pending request to see it here." action={<Button size="sm" onClick={() => go('/matches')}>Find a match</Button>} />
+            )}
+          </div>
+          <SectionHeading title="Recommended for you" link="See all matches" onLink={() => go('/matches')} />
+          <div className="mini-student-grid">{students.slice(0, 2).map((student) => <MiniMatch key={student.id} student={student} onRequest={() => onRequest(student)} />)}</div>
+        </div>
+        <div className="dashboard-side">
+          <SectionHeading title="Your learning arc" />
+          <Card className="learning-card"><div className="learning-head"><div className="learning-icon"><Laptop size={18} /></div><div><strong>React foundations</strong><span>3 of 6 sessions complete</span></div><MoreHorizontal size={16} /></div><ProgressBar value={50} /><div className="learning-footer"><span>Next: State patterns</span><button onClick={() => go('/sessions')}>Open plan <ArrowRight size={14} /></button></div></Card>
+          <SectionHeading title="Campus pulse" link="Leaderboard" onLink={() => go('/leaderboard')} />
+          <Card className="pulse-card"><div className="pulse-top"><div className="pulse-icon"><Trophy size={18} /></div><div><strong>You’re #12 this week</strong><span>Keep sharing to climb higher</span></div></div><div className="leader-mini">{leaderboard.slice(0, 3).map((person) => <div key={person.rank}><span className="rank">{person.rank}</span><Avatar initials={person.initials} tone={person.rank === 1 ? 'cream' : person.rank === 2 ? 'pink' : 'cola'} size="sm" /><span>{person.name}</span><strong>{person.points} pts</strong></div>)}</div></Card>
+        </div>
+      </div>
+    </>
+  );
 }
 function ArrowUpMini() { return <ArrowDownLeft size={14} />; }
 
@@ -97,26 +595,505 @@ function MiniMatch({ student, onRequest }: { student: Student; onRequest: () => 
   return <Card className="mini-match"><div className="mini-match-head"><Avatar initials={student.initials} tone={student.accent} /><div><strong>{student.name}</strong><span>{student.skills[0]}</span></div><span className="match-percentage">{student.id === 1 ? '96%' : '91%'} match</span></div><p>They want to learn <strong>{student.wants[0]}</strong>, which you teach.</p><div className="mini-match-bottom"><span><Clock3 size={13} /> {student.availability}</span><button onClick={onRequest}>Connect <ArrowRight size={13} /></button></div></Card>;
 }
 
-function SessionCard({ session, onOpen }: { session: Session; onOpen: () => void }) {
-  return <Card className="session-card"><div className="date-block"><strong>{session.date.split(',')[0]}</strong><span>{session.date.split(',')[1]}</span></div><div className="session-info"><div className="session-title"><strong>{session.skill}</strong><Badge tone={session.status === 'Confirmed' ? 'pink' : 'cream'}>{session.status}</Badge></div><div className="session-person"><Avatar initials={session.initials} tone="pink" size="sm" /><span>with <strong>{session.tutor}</strong></span></div><div className="session-detail"><span><Clock3 size={14} /> {session.time}</span><span>{session.mode === 'Online' ? <Laptop size={14} /> : <MapPin size={14} />} {session.location}</span></div></div><div className="session-points"><strong>{session.points}</strong><span>points</span></div><button className="session-open" onClick={onOpen}><ChevronRight size={18} /></button></Card>;
+function SessionCard({
+  session,
+  account,
+  onOpen,
+  onRespond,
+  showPendingDetails = false,
+}: {
+  session: SessionRecord;
+  account: DemoAccount;
+  onOpen: () => void;
+  onRespond?: (sessionId: number, action: 'accept' | 'decline') => void;
+  showPendingDetails?: boolean;
+}) {
+  const isTutor = session.tutorId === account.id;
+  const partnerName = isTutor ? session.learnerName : session.tutor;
+  const partnerInitials = isTutor ? session.learnerInitials : session.initials;
+  const partnerRoleLabel = isTutor ? 'Learner' : 'Tutor';
+  const showTutorActions = Boolean(onRespond && session.status === 'Pending' && isTutor);
+
+  return (
+    <Card className={`session-card ${showPendingDetails ? 'session-card-expanded' : ''}`}>
+      <div className="session-card-main">
+        <div className="date-block">
+          <strong>{session.date.split(',')[0]}</strong>
+          <span>{session.date.split(',')[1] || `${session.durationMinutes} min`}</span>
+        </div>
+        <div className="session-info">
+          <div className="session-title">
+            <strong>{session.skill}</strong>
+            <Badge tone={session.status === 'Confirmed' ? 'pink' : session.status === 'Completed' ? 'white' : 'cream'}>
+              {session.status}
+            </Badge>
+            <Badge tone="cola">{session.learningGoal}</Badge>
+          </div>
+          <div className="session-person">
+            <Avatar initials={partnerInitials} tone={isTutor ? 'cream' : 'pink'} size="sm" />
+            <span>with <strong>{partnerName}</strong> ({partnerRoleLabel})</span>
+          </div>
+          <div className="session-topic-line">
+            <Target size={13} />
+            <span>{session.topic}</span>
+          </div>
+          <div className="session-detail">
+            <span><Clock3 size={14} /> {session.time}</span>
+            <span>{session.mode === 'Online' ? <Laptop size={14} /> : <MapPin size={14} />} {session.location}</span>
+          </div>
+        </div>
+        <div className="session-points">
+          <strong>{session.points}</strong>
+          <span>points</span>
+        </div>
+        <button className="session-open" onClick={onOpen} aria-label={`Open ${session.skill} session details`}>
+          <ChevronRight size={18} />
+        </button>
+      </div>
+      {showPendingDetails && (
+        <div className="session-request-meta">
+          <div className="request-meta-grid">
+            <div>
+              <span className="card-eyebrow">Goal type</span>
+              <strong>{session.learningGoal}</strong>
+            </div>
+            <div>
+              <span className="card-eyebrow">Topic</span>
+              <strong>{session.topic}</strong>
+            </div>
+            {session.goalDescription && (
+              <div className="request-meta-full">
+                <span className="card-eyebrow">Goal description</span>
+                <p>{session.goalDescription}</p>
+              </div>
+            )}
+            {session.bookingNote && (
+              <div className="request-meta-full">
+                <span className="card-eyebrow">Booking note</span>
+                <p>{session.bookingNote}</p>
+              </div>
+            )}
+          </div>
+          <div className="request-meta-footer">
+            {showTutorActions ? (
+              <>
+                <span className="request-meta-hint">Requested by {session.learnerName} · {session.durationMinutes} min</span>
+                <div className="request-action-buttons">
+                  <Button variant="outline" size="sm" onClick={() => onRespond?.(session.id, 'decline')}>
+                    Decline
+                  </Button>
+                  <Button size="sm" onClick={() => onRespond?.(session.id, 'accept')}>
+                    <Check size={14} /> Accept request
+                  </Button>
+                </div>
+              </>
+            ) : session.status === 'Pending' ? (
+              <span className="request-meta-hint">Waiting for {session.tutor} to accept or decline.</span>
+            ) : null}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
 }
 
 function Matches({ onRequest }: { onRequest: (student: Student) => void }) {
   const [filter, setFilter] = useState('Recommended');
   const sorted = filter === 'Highest rated' ? [...students].sort((a, b) => b.rating - a.rating) : students;
-  return <><PageTitle eyebrow="Find your people" title="Matches with momentum." description="Thoughtful pairings based on what you know, what you want, and when you’re free." action={<Button variant="soft"><SlidersHorizontal size={15} /> Filters</Button>} /><div className="match-banner"><div className="match-banner-icon"><Sparkles size={21} /></div><div><strong>Your profile is 86% complete</strong><span>Add your availability to unlock more precise matches.</span></div><Button variant="outline" size="sm" onClick={() => go('/settings')}>Finish profile</Button></div><div className="tabs-row"><div className="tabs"><button className={filter === 'Recommended' ? 'active' : ''} onClick={() => setFilter('Recommended')}>For you <span>12</span></button><button className={filter === 'Highest rated' ? 'active' : ''} onClick={() => setFilter('Highest rated')}>Highest rated</button><button onClick={() => go('/explore')}>Browse all</button></div><div className="view-toggle"><button className="active"><ListFilter size={15} /></button><button><LayoutGridIcon /></button></div></div><div className="match-grid">{sorted.map((student) => <div className="match-card-wrap" key={student.id}><div className="match-score"><Sparkles size={13} /> {student.id === 1 ? 96 : student.id === 2 ? 91 : 88}% match</div><StudentCard student={student} onRequest={() => onRequest(student)} onView={() => go(`/profile/${student.id}`)} /><div className="match-reason"><strong>Why this match?</strong><span>They teach {student.skills[0]} and want to learn {student.wants[0]}.</span></div></div>)}</div></>;
+  return <><PageTitle eyebrow="Find your people" title="Matches with momentum." description="Thoughtful pairings based on what you know, what you want, and when you’re free." action={<Button variant="soft"><SlidersHorizontal size={15} /> Filters</Button>} /><div className="match-banner"><div className="match-banner-icon"><Sparkles size={21} /></div><div><strong>Your profile is 86% complete</strong><span>Add your availability to unlock more precise matches.</span></div><Button variant="outline" size="sm" onClick={() => go('/sessions?tab=availability')}>Finish profile</Button></div><div className="tabs-row"><div className="tabs"><button className={filter === 'Recommended' ? 'active' : ''} onClick={() => setFilter('Recommended')}>For you <span>12</span></button><button className={filter === 'Highest rated' ? 'active' : ''} onClick={() => setFilter('Highest rated')}>Highest rated</button><button onClick={() => go('/explore')}>Browse all</button></div><div className="view-toggle"><button className="active"><ListFilter size={15} /></button><button><LayoutGridIcon /></button></div></div><div className="match-grid">{sorted.map((student) => <div className="match-card-wrap" key={student.id}><div className="match-score"><Sparkles size={13} /> {student.id === 1 ? 96 : student.id === 2 ? 91 : 88}% match</div><StudentCard student={student} onRequest={() => onRequest(student)} onView={() => go(`/profile/${student.id}`)} /><div className="match-reason"><strong>Why this match?</strong><span>They teach {student.skills[0]} and want to learn {student.wants[0]}.</span></div></div>)}</div></>;
 }
 function LayoutGridIcon() { return <span className="layout-grid-icon"><i /><i /><i /><i /></span>; }
 
-function SessionsPage() {
-  const [tab, setTab] = useState('Upcoming');
-  const visible = sessions.filter((session) => tab === 'Upcoming' ? session.status === 'Confirmed' : tab === 'Pending Requests' ? session.status === 'Pending' : tab === 'Completed' ? session.status === 'Completed' : session.status === 'Cancelled');
-  return <><PageTitle eyebrow="Your learning calendar" title="My sessions" description="Keep every swap in one calm, clear place." action={<Button onClick={() => go('/matches')}>Book a session <Plus size={16} /></Button>} /><div className="tabs-row session-tabs"><div className="tabs">{['Upcoming', 'Pending Requests', 'Completed', 'Cancelled'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}{item === 'Pending Requests' && <span>1</span>}</button>)}</div><Button variant="soft" size="sm"><Calendar size={15} /> Sync calendar</Button></div><div className="full-session-list">{visible.map((session) => <SessionCard key={session.id} session={session} onOpen={() => go(`/sessions/${session.id}`)} />)}{visible.length === 0 && <EmptyState icon={<Calendar size={24} />} title="Nothing here yet" description="Your completed learning story will show up here." action={<Button onClick={() => go('/matches')}>Find a match</Button>} />}</div></>;
+function SessionsPage({
+  account,
+  sessions,
+}: {
+  account: DemoAccount;
+  sessions: SessionRecord[];
+}) {
+  const initialParam = new URLSearchParams(window.location.search).get('tab');
+  const initialTab =
+    initialParam === 'availability'
+      ? 'Availability'
+      : initialParam === 'pending'
+        ? 'Pending Requests'
+        : 'Upcoming';
+  const [tab, setTab] = useState(initialTab);
+  const [selectedSlots, setSelectedSlots] = useState<string[]>(() => loadAvailability());
+  const [newDay, setNewDay] = useState<string>('Fri');
+  const [newTime, setNewTime] = useState<string>('6:00 PM');
+  const [feedback, setFeedback] = useState<string>('');
+  const [requestError, setRequestError] = useState<string>('');
+
+  useEffect(() => {
+    const syncTabFromUrl = () => {
+      const param = new URLSearchParams(window.location.search).get('tab');
+      if (param === 'availability') setTab('Availability');
+      else if (param === 'pending') setTab('Pending Requests');
+    };
+    syncTabFromUrl();
+    window.addEventListener('popstate', syncTabFromUrl);
+    return () => window.removeEventListener('popstate', syncTabFromUrl);
+  }, [account.id]);
+
+  const bookedSlotKeys = useMemo(() => {
+    const keys = new Set<string>();
+    sessions.forEach((session) => {
+      if (session.status === 'Cancelled') return;
+      const day = CALENDAR_DAYS.find((item) => session.date.startsWith(item.key))?.key;
+      const match = session.time.match(/^(\d{1,2}):(\d{2})/);
+      const meridiem = session.time.match(/(AM|PM)/i)?.[1]?.toUpperCase();
+      if (day && match && meridiem) keys.add(`${day}|${Number(match[1])}:00 ${meridiem}`);
+    });
+    return keys;
+  }, [sessions]);
+
+  const saveSlots = (next: string[], message?: string) => {
+    setSelectedSlots(next);
+    try {
+      localStorage.setItem(AVAILABILITY_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      setFeedback('Could not save availability in this browser.');
+      return;
+    }
+    if (message) setFeedback(message);
+  };
+  const toggleSlot = (slotKey: string) => {
+    const exists = selectedSlots.includes(slotKey);
+    const next = exists ? selectedSlots.filter((item) => item !== slotKey) : [...selectedSlots, slotKey];
+    saveSlots(next, exists ? 'Availability slot removed.' : 'Availability slot saved.');
+  };
+  const toggleDay = (dayKey: string) => {
+    const openDaySlots = CALENDAR_SLOTS.map((time) => `${dayKey}|${time}`).filter((key) => !bookedSlotKeys.has(key));
+    const hasAny = openDaySlots.some((slot) => selectedSlots.includes(slot));
+    const next = hasAny
+      ? selectedSlots.filter((slot) => !slot.startsWith(`${dayKey}|`))
+      : Array.from(new Set([...selectedSlots, ...openDaySlots]));
+    saveSlots(next, hasAny ? `Cleared open slots on ${dayKey}.` : `Added open slots on ${dayKey}.`);
+  };
+  const addAvailableTime = (event: React.FormEvent) => {
+    event.preventDefault();
+    const slotKey = `${newDay}|${newTime}`;
+    if (bookedSlotKeys.has(slotKey)) {
+      setFeedback(`You already have a session booked on ${newDay} at ${newTime}.`);
+      return;
+    }
+    if (selectedSlots.includes(slotKey)) {
+      setFeedback(`${newDay} at ${newTime} is already marked available.`);
+      return;
+    }
+    saveSlots([...selectedSlots, slotKey], `Added ${newDay} at ${newTime} to your availability.`);
+  };
+  const clearSlots = () => saveSlots([], 'Cleared all available time slots.');
+
+  const handleRespond = (sessionId: number, action: 'accept' | 'decline') => {
+    setRequestError('');
+    const result = respondToSessionRequest(sessionId, action, account);
+    if (!result.ok) {
+      setRequestError(result.error);
+      return;
+    }
+    setFeedback(
+      action === 'accept'
+        ? `Confirmed session "${result.session.topic}" with ${result.session.learnerName}.`
+        : `Declined request "${result.session.topic}".`
+    );
+  };
+
+  const pendingCount = sessions.filter((session) => session.status === 'Pending').length;
+  const visible = sessions.filter((session) =>
+    tab === 'Upcoming'
+      ? session.status === 'Confirmed'
+      : tab === 'Pending Requests'
+        ? session.status === 'Pending'
+        : tab === 'Completed'
+          ? session.status === 'Completed'
+          : session.status === 'Cancelled'
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="Your learning calendar"
+        title="My sessions"
+        description={
+          account.role === 'tutor'
+            ? 'Review incoming learning goals, accept or decline requests, and manage your calendar.'
+            : 'Keep every swap in one calm, clear place.'
+        }
+        action={
+          <div className="session-page-actions">
+            <Button variant="ghost" size="sm" onClick={() => { resetDemoSessions(); setFeedback('Demo sessions reset.'); setRequestError(''); }}>
+              <RotateCcw size={14} /> Reset demo
+            </Button>
+            <Button onClick={() => go('/matches')}>Book a session <Plus size={16} /></Button>
+          </div>
+        }
+      />
+      {(feedback || requestError) && (
+        <div className={`inline-feedback-bar ${requestError ? 'error' : ''}`} role={requestError ? 'alert' : 'status'}>
+          <span>{requestError || feedback}</span>
+          <button type="button" aria-label="Dismiss message" onClick={() => { setFeedback(''); setRequestError(''); }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      <div className="tabs-row session-tabs">
+        <div className="tabs">
+          {['Upcoming', 'Pending Requests', 'Completed', 'Cancelled', 'Availability'].map((item) => (
+            <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>
+              {item}
+              {item === 'Pending Requests' && pendingCount > 0 && <span>{pendingCount}</span>}
+            </button>
+          ))}
+        </div>
+        <Button variant="soft" size="sm" onClick={() => setTab('Availability')}>
+          <Calendar size={15} /> {tab === 'Availability' ? 'Editing calendar' : 'Manage availability'}
+        </Button>
+      </div>
+      {tab === 'Availability' ? (
+        <Card className="sessions-calendar-card">
+          <div className="sessions-calendar-head">
+            <div>
+              <span className="card-eyebrow">Weekly calendar</span>
+              <h2>Booked sessions & availability</h2>
+              <p>Your booked swaps appear directly on the calendar. Click any open slot to toggle availability, or add a time below.</p>
+            </div>
+            {feedback && <Badge tone="cream">{feedback}</Badge>}
+          </div>
+          <form className="add-slot-bar" onSubmit={addAvailableTime}>
+            <label className="add-slot-field">
+              <span>Day</span>
+              <select className="field" value={newDay} onChange={(event) => setNewDay(event.target.value)}>
+                {CALENDAR_DAYS.map((day) => <option key={day.key} value={day.key}>{day.label}</option>)}
+              </select>
+            </label>
+            <label className="add-slot-field">
+              <span>Time</span>
+              <select className="field" value={newTime} onChange={(event) => setNewTime(event.target.value)}>
+                {CALENDAR_SLOTS.map((time) => <option key={time} value={time}>{time}</option>)}
+              </select>
+            </label>
+            <Button type="submit" size="sm"><Plus size={14} /> Add available time</Button>
+          </form>
+          <WeeklyCalendar
+            selectedSlots={selectedSlots}
+            bookedSessions={sessions}
+            onToggleSlot={toggleSlot}
+            onToggleDay={toggleDay}
+            onOpenSession={(id) => go(`/sessions/${id}`)}
+            onClear={clearSlots}
+          />
+          <p className="settings-help">
+            <Info size={14} /> Click any booked session block to view its details. Changes to your available time slots save automatically in this browser.
+          </p>
+        </Card>
+      ) : (
+        <div className="full-session-list">
+          {visible.map((session) => (
+            <SessionCard
+              key={session.id}
+              session={session}
+              account={account}
+              showPendingDetails={tab === 'Pending Requests'}
+              onRespond={handleRespond}
+              onOpen={() => go(`/sessions/${session.id}`)}
+            />
+          ))}
+          {visible.length === 0 && (
+            <EmptyState
+              icon={<Calendar size={24} />}
+              title={tab === 'Pending Requests' ? 'No pending requests' : 'Nothing here yet'}
+              description={
+                tab === 'Pending Requests'
+                  ? 'New booking requests and learning goals will show up here.'
+                  : 'Your learning history for this filter will show up here.'
+              }
+              action={<Button onClick={() => go('/matches')}>Find a match</Button>}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
-function SessionDetails() {
-  const session = sessions[0];
-  return <><button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button><div className="detail-head"><div><Badge tone="pink" dot>Confirmed session</Badge><h1>Figma product design</h1><p>Wednesday, 18 September · 4:30 – 5:30 PM</p></div><div className="detail-head-actions"><Button variant="soft"><MoreHorizontal size={17} /> More</Button><Button>Join session <ArrowRight size={15} /></Button></div></div><div className="session-detail-grid"><div><Card className="session-overview"><div className="overview-row"><div className="overview-icon"><Calendar size={18} /></div><div><span>Date & time</span><strong>{session.date} · {session.time}</strong></div><button><Edit3 size={15} /></button></div><div className="overview-row"><div className="overview-icon"><MapPin size={18} /></div><div><span>Where you’ll meet</span><strong>{session.location}</strong><small>Public campus space · Design building</small></div><button><Copy size={15} /></button></div><div className="overview-row"><div className="overview-icon"><Coins size={18} /></div><div><span>Points exchange</span><strong>{session.points} points</strong><small>Held until both sides check in</small></div><Badge tone="cream">Protected</Badge></div></Card><Card className="agenda-card"><div className="card-heading"><div><span className="card-eyebrow">Shared agenda</span><h3>What would you like to leave with?</h3></div><button><Edit3 size={15} /></button></div><div className="agenda-note"><Check size={15} /> Learn the basics of auto layout and leave with one polished mobile screen.</div><div className="agenda-input"><input placeholder="Add a question for Maya..." /><button><Send size={15} /></button></div></Card></div><div className="detail-right"><Card className="person-detail"><span className="card-eyebrow">Your learning partner</span><div className="person-detail-profile"><Avatar initials="MS" tone="pink" size="lg" /><div><h3>Maya Shah <span className="verified"><Check size={11} /></span></h3><p>Visual Communication · Year 2</p><Stars rating={4.8} /></div></div><p className="person-bio">Designer, illustrator, and firm believer that the best feedback is specific and kind.</p><button className="profile-link" onClick={() => go('/profile/2')}>View full profile <ArrowRight size={14} /></button></Card><Card className="checkin-card"><div className="checkin-icon"><ShieldCheck size={19} /></div><div><strong>Check in when you arrive</strong><p>Both learners check in to release points and keep the session safe.</p></div><Button variant="soft" size="sm">Check in</Button></Card><button className="report-link"><Flag size={14} /> Report a no-show</button></div></div></>;
+function SessionDetails({
+  sessionId,
+  account,
+}: {
+  sessionId: string;
+  account: DemoAccount;
+}) {
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const parsedId = Number(sessionId);
+  const session = Number.isFinite(parsedId) ? getSessionById(parsedId) : null;
+
+  if (!session) {
+    return (
+      <>
+        <button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button>
+        <EmptyState
+          icon={<Calendar size={24} />}
+          title="Session not found"
+          description="This session link may be outdated or the demo data was reset."
+          action={<Button onClick={() => go('/sessions')}>Back to my sessions</Button>}
+        />
+      </>
+    );
+  }
+
+  const isParticipant = session.learnerId === account.id || session.tutorId === account.id;
+  if (!isParticipant) {
+    return (
+      <>
+        <button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button>
+        <EmptyState
+          icon={<Lock size={24} />}
+          title="Session is private to participants"
+          description={`You’re currently viewing as ${account.name}. Switch to a participant in this session to view its details.`}
+          action={<Button onClick={() => go('/sessions')}>Back to my sessions</Button>}
+        />
+      </>
+    );
+  }
+
+  const isTutor = session.tutorId === account.id;
+  const partnerName = isTutor ? session.learnerName : session.tutor;
+  const partnerInitials = isTutor ? session.learnerInitials : session.initials;
+  const partnerStudent = students.find((student) => student.id === (isTutor ? session.learnerId : session.tutorId));
+  const badgeTone = session.status === 'Confirmed' ? 'pink' : session.status === 'Completed' ? 'white' : 'cream';
+
+  const handleRespond = (action: 'accept' | 'decline') => {
+    setError('');
+    const result = respondToSessionRequest(session.id, action, account);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setFeedback(
+      action === 'accept'
+        ? 'Session confirmed! Both participants can now prepare.'
+        : 'Request declined and moved to Cancelled.'
+    );
+  };
+
+  return (
+    <>
+      <button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button>
+      <div className="detail-head">
+        <div>
+          <Badge tone={badgeTone} dot>{session.status} session</Badge>
+          <h1>{session.skill}</h1>
+          <p>{session.date} · {session.time} · {session.durationMinutes} min</p>
+        </div>
+        <div className="detail-head-actions">
+          {session.status === 'Pending' && isTutor ? (
+            <>
+              <Button variant="outline" onClick={() => handleRespond('decline')}>Decline</Button>
+              <Button onClick={() => handleRespond('accept')}><Check size={15} /> Accept request</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="soft"><MoreHorizontal size={17} /> More</Button>
+              {session.status === 'Confirmed' && <Button>Join session <ArrowRight size={15} /></Button>}
+            </>
+          )}
+        </div>
+      </div>
+
+      {(feedback || error) && (
+        <div className={`inline-feedback-bar ${error ? 'error' : ''}`} role={error ? 'alert' : 'status'}>
+          <span>{error || feedback}</span>
+          <button type="button" aria-label="Dismiss message" onClick={() => { setFeedback(''); setError(''); }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <div className="session-detail-grid">
+        <div>
+          <Card className="session-goal-card">
+            <div className="card-heading">
+              <div>
+                <span className="card-eyebrow">Session learning goal</span>
+                <h3>{session.topic}</h3>
+              </div>
+              <Badge tone="cola">{session.learningGoal}</Badge>
+            </div>
+            {session.goalDescription ? (
+              <p className="session-goal-desc">{session.goalDescription}</p>
+            ) : (
+              <p className="session-goal-desc muted">No additional goal description provided.</p>
+            )}
+            {session.bookingNote && (
+              <div className="session-note-box">
+                <span className="card-eyebrow">Booking note from {session.learnerName}</span>
+                <p>{session.bookingNote}</p>
+              </div>
+            )}
+          </Card>
+
+          <Card className="session-overview">
+            <div className="overview-row">
+              <div className="overview-icon"><Calendar size={18} /></div>
+              <div><span>Date & time</span><strong>{session.date} · {session.time}</strong><small>{session.durationMinutes} minute session</small></div>
+            </div>
+            <div className="overview-row">
+              <div className="overview-icon"><MapPin size={18} /></div>
+              <div><span>Where you’ll meet</span><strong>{session.location}</strong><small>{session.mode === 'Online' ? 'Online session' : 'Public campus space'}</small></div>
+              <button aria-label="Copy location"><Copy size={15} /></button>
+            </div>
+            <div className="overview-row">
+              <div className="overview-icon"><Coins size={18} /></div>
+              <div><span>Points exchange</span><strong>{session.points} points</strong><small>Held until both sides check in</small></div>
+              <Badge tone="cream">Protected</Badge>
+            </div>
+          </Card>
+
+          <Card className="agenda-card">
+            <div className="card-heading">
+              <div>
+                <span className="card-eyebrow">Shared agenda</span>
+                <h3>What would you like to leave with?</h3>
+              </div>
+            </div>
+            <div className="agenda-note"><Target size={15} /> Focused on: <strong>{session.topic}</strong> ({session.learningGoal}).</div>
+            <p className="settings-help"><Info size={14} /> Interactive shared checklist and starter templates will arrive in the next step.</p>
+          </Card>
+        </div>
+        <div className="detail-right">
+          <Card className="person-detail">
+            <span className="card-eyebrow">{isTutor ? 'Your learner' : 'Your learning partner'}</span>
+            <div className="person-detail-profile">
+              <Avatar initials={partnerInitials} tone={isTutor ? 'cream' : 'pink'} size="lg" />
+              <div>
+                <h3>{partnerName} <span className="verified"><Check size={11} /></span></h3>
+                <p>{partnerStudent ? `${partnerStudent.branch} · ${partnerStudent.year}` : 'Computer Science · 3rd year'}</p>
+                <Stars rating={partnerStudent?.rating ?? 4.8} />
+              </div>
+            </div>
+            <p className="person-bio">
+              {partnerStudent ? `${partnerStudent.role}. Always happy to share notes, examples, and practical feedback.` : 'Frontend builder & curious generalist learning across campus.'}
+            </p>
+            <button className="profile-link" onClick={() => go(isTutor ? '/profile' : `/profile/${session.tutorId}`)}>
+              View full profile <ArrowRight size={14} />
+            </button>
+          </Card>
+          <Card className="checkin-card">
+            <div className="checkin-icon"><ShieldCheck size={19} /></div>
+            <div>
+              <strong>Check in when you arrive</strong>
+              <p>Both learners check in to release points and keep the session safe.</p>
+            </div>
+            <Button variant="soft" size="sm" disabled={session.status !== 'Confirmed'}>Check in</Button>
+          </Card>
+          <button className="report-link"><Flag size={14} /> Report a no-show</button>
+        </div>
+      </div>
+    </>
+  );
 }
 
 function Doubts() {
@@ -152,11 +1129,15 @@ function Wallet() {
   return <><PageTitle eyebrow="Your learning currency" title="Wallet & points" description="Keep track of what you’ve earned, spent, and made possible." action={<Button onClick={simulate}><Plus size={15} /> Simulate earning</Button>} /><div className="wallet-grid"><Card className="wallet-balance"><div className="wallet-balance-top"><span className="card-eyebrow">Spendable balance</span><WalletCards size={20} /></div><strong>{balance}</strong><span className="wallet-unit">points</span><div className="wallet-balance-bottom"><span><ArrowDownLeft size={14} /> +55 this month</span><button onClick={() => go('/matches')}>Spend points <ArrowRight size={14} /></button></div></Card><Card className="wallet-stat"><div className="wallet-stat-icon earned"><ArrowDownLeft size={18} /></div><span className="card-eyebrow">Total earned</span><strong>420 <small>pts</small></strong><span className="positive">+12% vs last month</span></Card><Card className="wallet-stat"><div className="wallet-stat-icon spent"><ArrowDownLeft size={18} /></div><span className="card-eyebrow">Total spent</span><strong>145 <small>pts</small></strong><span>Across 7 learning sessions</span></Card><Card className="wallet-stat pending-stat"><div className="wallet-stat-icon pending"><Clock3 size={18} /></div><span className="card-eyebrow">Pending</span><strong>30 <small>pts</small></strong><span>Held for 1 confirmed session</span></Card></div><div className="wallet-columns"><div><SectionHeading title="Recent activity" link="View all" /><Card className="transactions">{transactions.map((transaction) => <div className="transaction" key={transaction.id}><div className={`transaction-icon ${transaction.type}`}><ArrowDownLeft size={16} /></div><div><strong>{transaction.label}</strong><span>{transaction.date}</span></div><strong className={transaction.type === 'earned' ? 'amount-positive' : 'amount-negative'}>{transaction.amount}</strong></div>)}</Card></div><div><SectionHeading title="Ways to earn" /><Card className="earn-card"><div className="earn-item"><div className="earn-icon"><BookOpen size={18} /></div><div><strong>Teach a session</strong><span>Earn 25–60 points per hour</span></div><ArrowRight size={15} /></div><div className="earn-item"><div className="earn-icon"><CircleHelp size={18} /></div><div><strong>Answer a doubt</strong><span>Earn up to 10 points for helpful answers</span></div><ArrowRight size={15} /></div><div className="earn-item"><div className="earn-icon"><Users size={18} /></div><div><strong>Help a study pod</strong><span>Earn a community bonus</span></div><ArrowRight size={15} /></div></Card></div></div><div className="wallet-note"><Info size={17} /><span><strong>Points are not cash.</strong> They’re a simple way to recognise time shared between students. Your reputation score is separate and reflects reliability, not your balance.</span></div></>;
 }
 
-function Profile({ id }: { id?: string }) {
-  const own = !id || id === 'me';
-  const student = own ? { id: 0, name: 'Jordan Davis', initials: 'JD', branch: 'Computer Science', year: '3rd year', college: 'Northbridge University', role: 'Frontend builder & curious generalist', rating: 4.8, sessions: 21, points: 275, tier: 'Trusted learner', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: 'cola' as const } : students.find((item) => item.id === Number(id)) || students[0];
+function Profile({ id, account, onRequest }: { id?: string; account: DemoAccount; onRequest: (student: Student) => void }) {
+  const own = !id || id === 'me' || Number(id) === account.id;
+  const student = own
+    ? account.role === 'tutor'
+      ? students.find((item) => item.id === account.id) || students[0]
+      : { id: 0, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'Frontend builder & curious generalist', rating: 4.8, sessions: 21, points: 275, tier: 'Trusted learner', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: 'cola' as const }
+    : students.find((item) => item.id === Number(id)) || students[0];
   const ownAvailability = useMemo(() => own ? formatAvailabilitySummary(loadAvailability()) : null, [own]);
-  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span></div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <Button onClick={() => go('/matches')}>Request session <ArrowRight size={15} /></Button>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>jordanbuilds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>React foundations notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/settings')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
+  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span></div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own && account.role === 'learner' ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
 }
 
 function Messages() {
@@ -175,26 +1156,7 @@ function NotificationIcon({ name }: { name: string }) { const icons: Record<stri
 
 function SettingsPage() {
   const [saved, setSaved] = useState(false);
-  const [selectedSlots, setSelectedSlots] = useState<string[]>(() => loadAvailability());
-  const [availabilitySaved, setAvailabilitySaved] = useState(false);
-  const updateSlots = (next: string[]) => {
-    setSelectedSlots(next);
-    localStorage.setItem(AVAILABILITY_STORAGE_KEY, JSON.stringify(next));
-    setAvailabilitySaved(true);
-  };
-  const toggleSlot = (slotKey: string) => {
-    const next = selectedSlots.includes(slotKey) ? selectedSlots.filter((item) => item !== slotKey) : [...selectedSlots, slotKey];
-    updateSlots(next);
-  };
-  const toggleDay = (dayKey: string) => {
-    const hasAny = selectedSlots.some((slot) => slot.startsWith(`${dayKey}|`));
-    const next = hasAny
-      ? selectedSlots.filter((slot) => !slot.startsWith(`${dayKey}|`))
-      : [...selectedSlots, ...CALENDAR_SLOTS.map((time) => `${dayKey}|${time}`)];
-    updateSlots(next);
-  };
-  const clearSlots = () => updateSlots([]);
-  return <><PageTitle eyebrow="Make it work for you" title="Settings" description="Your campus experience, at your pace." /><div className="settings-layout"><div className="settings-nav"><button className="active"><UserRound size={16} /> Account</button><button><ShieldCheck size={16} /> Privacy & safety</button><button><Bell size={16} /> Notifications</button><button><Calendar size={16} /> Connected tools</button><button><Lock size={16} /> Blocked users</button></div><div className="settings-content"><Card className="settings-card"><div className="settings-card-head"><div><span className="card-eyebrow">Account details</span><h3>How campus sees you</h3></div><Badge tone="pink">Saved privately</Badge></div><div className="settings-fields"><label className="field-label">Display name<input className="field" defaultValue="Jordan Davis" /></label><label className="field-label">College email<input className="field" defaultValue="jordan@northbridge.edu" disabled /></label><label className="field-label">Course & year<select className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></select></label><label className="field-label">Learning mode<select className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></select></label></div><div className="settings-save"><span>{saved && <><Check size={14} /> Changes saved</>}</span><Button onClick={() => setSaved(true)}>Save changes</Button></div></Card><Card className="settings-card"><div className="settings-card-head"><div><span className="card-eyebrow">Availability</span><h3>When can people find you?</h3></div><Badge tone={availabilitySaved ? 'cream' : 'pink'}>{availabilitySaved ? 'Saved locally' : 'Interactive'}</Badge></div><WeeklyCalendar selectedSlots={selectedSlots} onToggleSlot={toggleSlot} onToggleDay={toggleDay} onClear={clearSlots} /><p className="settings-help"><Info size={14} /> Click any time slot or day header (Monday–Sunday) to update your weekly availability. Changes are saved automatically in this browser.</p></Card><Card className="settings-card danger-card"><div><span className="card-eyebrow">Account actions</span><h3>Keep your data yours</h3><p>Download your activity or request deletion of your demo account.</p></div><div><Button variant="outline">Download data</Button><Button variant="ghost">Request deletion</Button></div></Card></div></div></>;
+  return <><PageTitle eyebrow="Make it work for you" title="Settings" description="Your campus experience, at your pace." /><div className="settings-layout"><div className="settings-nav"><button className="active"><UserRound size={16} /> Account</button><button><ShieldCheck size={16} /> Privacy & safety</button><button><Bell size={16} /> Notifications</button><button><Calendar size={16} /> Connected tools</button><button><Lock size={16} /> Blocked users</button></div><div className="settings-content"><Card className="settings-card"><div className="settings-card-head"><div><span className="card-eyebrow">Account details</span><h3>How campus sees you</h3></div><Badge tone="pink">Saved privately</Badge></div><div className="settings-fields"><label className="field-label">Display name<input className="field" defaultValue="Jordan Davis" /></label><label className="field-label">College email<input className="field" defaultValue="jordan@northbridge.edu" disabled /></label><label className="field-label">Course & year<select className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></select></label><label className="field-label">Learning mode<select className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></select></label></div><div className="settings-save"><span>{saved && <><Check size={14} /> Changes saved</>}</span><Button onClick={() => setSaved(true)}>Save changes</Button></div></Card><Card className="settings-card danger-card"><div><span className="card-eyebrow">Account actions</span><h3>Keep your data yours</h3><p>Download your activity or request deletion of your demo account.</p></div><div><Button variant="outline">Download data</Button><Button variant="ghost">Request deletion</Button></div></Card></div></div></>;
 }
 
 function Admin() {
@@ -203,16 +1165,69 @@ function Admin() {
 
 function App() {
   const path = usePath();
+  const [role, setRole] = useState<DemoRole>(() => getCurrentRole());
+  const [, setDataVersion] = useState(0);
   const [request, setRequest] = useState<Student | null>(null);
+
+  useEffect(() => {
+    return subscribeToDataChanges(() => {
+      setRole(getCurrentRole());
+      setDataVersion((version) => version + 1);
+    });
+  }, []);
+
+  const account = getDemoAccount(role);
+  const accountSessions = listSessionsForAccount(account);
+  const pendingCount = accountSessions.filter((session) => session.status === 'Pending').length;
+
+  const handleSwitchRole = (nextRole: DemoRole) => {
+    switchDemoRole(nextRole);
+  };
+
   const isPublic = ['/', '/explore', '/how-it-works', '/login', '/signup'].includes(path);
   if (path === '/') return <Landing />;
-  if (path === '/explore') return <Explore />;
+  if (path === '/explore') return <Explore account={account} onSwitchRole={handleSwitchRole} />;
   if (path === '/how-it-works') return <HowItWorks />;
   if (path === '/login') return <Auth mode="login" />;
   if (path === '/signup') return <Auth mode="signup" />;
   if (path === '/admin') return <Admin />;
-  const content = path === '/dashboard' ? <Dashboard onRequest={setRequest} /> : path === '/matches' ? <Matches onRequest={setRequest} /> : path === '/sessions' ? <SessionsPage /> : path.startsWith('/sessions/') ? <SessionDetails /> : path === '/doubts' ? <Doubts /> : path === '/pods' ? <Pods /> : path.startsWith('/pods/') ? <PodDetails /> : path === '/communities' ? <Communities /> : path.startsWith('/communities/') ? <CommunityDetails /> : path === '/wallet' ? <Wallet /> : path === '/messages' ? <Messages /> : path === '/leaderboard' ? <Leaderboard /> : path === '/notifications' ? <NotificationsPage /> : path === '/settings' ? <SettingsPage /> : path.startsWith('/profile/') ? <Profile id={path.split('/')[2]} /> : path === '/profile' ? <Profile /> : <Dashboard onRequest={setRequest} />;
-  return <AppLayout path={path} title={isPublic ? undefined : undefined}>{content}{request && <RequestModal student={request} onClose={() => setRequest(null)} />}</AppLayout>;
+  const content =
+    path === '/dashboard' ? <Dashboard account={account} sessions={accountSessions} onRequest={setRequest} />
+    : path === '/matches' ? <Matches onRequest={setRequest} />
+    : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} />
+    : path.startsWith('/sessions/') ? <SessionDetails sessionId={path.split('/')[2]} account={account} />
+    : path === '/doubts' ? <Doubts />
+    : path === '/pods' ? <Pods />
+    : path.startsWith('/pods/') ? <PodDetails />
+    : path === '/communities' ? <Communities />
+    : path.startsWith('/communities/') ? <CommunityDetails />
+    : path === '/wallet' ? <Wallet />
+    : path === '/messages' ? <Messages />
+    : path === '/leaderboard' ? <Leaderboard />
+    : path === '/notifications' ? <NotificationsPage />
+    : path === '/settings' ? <SettingsPage />
+    : path.startsWith('/profile/') ? <Profile id={path.split('/')[2]} account={account} onRequest={setRequest} />
+    : path === '/profile' ? <Profile account={account} onRequest={setRequest} />
+    : <Dashboard account={account} sessions={accountSessions} onRequest={setRequest} />;
+  return (
+    <AppLayout
+      path={path}
+      account={account}
+      pendingCount={pendingCount}
+      onSwitchRole={handleSwitchRole}
+      title={isPublic ? undefined : undefined}
+    >
+      {content}
+      {request && (
+        <RequestModal
+          student={request}
+          account={account}
+          onSwitchRole={handleSwitchRole}
+          onClose={() => setRequest(null)}
+        />
+      )}
+    </AppLayout>
+  );
 }
 
 export default App;
