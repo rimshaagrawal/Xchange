@@ -6,6 +6,7 @@ import {
   Plus, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
 } from 'lucide-react';
 import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, Button, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, WeeklyCalendar } from '@/components';
+import { AdminDashboard } from '@/Admin';
 import { categories, communities, leaderboard, notifications, pods, questions, sessions, skills, students, transactions, type Session, type Student } from '@/data/mock';
 
 const navGroups = [
@@ -197,7 +198,7 @@ function SettingsPage() {
 }
 
 function Admin() {
-  return <div className="admin-view"><div className="admin-top"><Logo /><div><Badge tone="cream"><ShieldCheck size={13} /> Admin workspace</Badge><button onClick={() => go('/dashboard')}>Return to student view <ArrowRight size={14} /></button></div></div><div className="admin-content"><PageTitle eyebrow="Campus operations" title="Good afternoon, admin." description="A clear view of trust, activity, and the people behind the numbers." /><div className="admin-stats"><Card><span>Total students</span><strong>2,412</strong><small className="positive">+8.4% this month</small></Card><Card><span>Active this week</span><strong>1,086</strong><small className="positive">+12.1% this month</small></Card><Card><span>Sessions completed</span><strong>4,829</strong><small>Across 18 departments</small></Card><Card><span>Open reports</span><strong>7</strong><small className="warning-text">Needs review</small></Card></div><div className="admin-columns"><Card className="admin-table"><div className="card-heading"><div><span className="card-eyebrow">Needs attention</span><h3>Recent reports</h3></div><Button variant="soft" size="sm">View all</Button></div>{[['Maya Shah', 'Session no-show dispute', '2h ago', 'Open'], ['Anonymous', 'Unkind interaction', '5h ago', 'Reviewing'], ['Rohan Das', 'Profile concern', 'Yesterday', 'Open']].map(([name, issue, time, status]) => <div className="report-row" key={issue}><Avatar initials={name === 'Anonymous' ? 'AN' : name.split(' ').map((part) => part[0]).join('')} tone="pink" size="sm" /><div><strong>{issue}</strong><span>{name} · {time}</span></div><Badge tone={status === 'Open' ? 'pink' : 'cream'}>{status}</Badge><ChevronRight size={15} /></div>)}</Card><Card className="admin-table"><div className="card-heading"><div><span className="card-eyebrow">Reliability health</span><h3>Campus overview</h3></div><MoreHorizontal size={17} /></div><div className="admin-health"><div><span>On-time completion</span><strong>96.4%</strong><ProgressBar value={96} tone="cola" /></div><div><span>Healthy accounts</span><strong>99.1%</strong><ProgressBar value={99} tone="pink" /></div><div><span>Reports resolved</span><strong>92.8%</strong><ProgressBar value={93} tone="cream" /></div></div><div className="admin-note"><ShieldCheck size={16} /><span>Three-strike cooldowns are reviewed manually.</span></div></Card></div></div></div>;
+  return <AdminDashboard onExit={() => go('/dashboard')} />;
 }
 
 function App() {
