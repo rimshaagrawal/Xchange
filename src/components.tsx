@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, X } from 'lucide-react';
-import type { Session, Student, StudyBuddyContract } from '@/data/mock';
+import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
+import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mock';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
 
@@ -673,6 +673,91 @@ export function StudyBuddyOrbitPicker({
           action={<Button variant="outline" size="sm" onClick={() => selectFilter('all')}>Show all buddies</Button>}
         />
       )}
+    </Card>
+  );
+}
+
+export function BountyCard({
+  bounty,
+  onClaim,
+  onSolve,
+}: {
+  bounty: BountyItem;
+  onClaim: (bountyId: string) => void;
+  onSolve: (bountyId: string) => void;
+}) {
+  const urgencyLabel =
+    bounty.urgency === 'exam-week'
+      ? 'Exam Week'
+      : bounty.urgency === 'urgent'
+        ? 'Urgent'
+        : 'Standard';
+  const urgencyTone: Tone =
+    bounty.urgency === 'urgent'
+      ? 'cola'
+      : bounty.urgency === 'exam-week'
+        ? 'pink'
+        : 'cream';
+
+  return (
+    <Card className={`bounty-card bounty-${bounty.urgency} bounty-status-${bounty.status}`}>
+      <div className="bounty-card-top">
+        <div className="bounty-badges">
+          {bounty.courseCode && <span className="bounty-course-pill">{bounty.courseCode}</span>}
+          <Badge tone={urgencyTone} dot={bounty.urgency !== 'standard'}>
+            {bounty.urgency === 'urgent' && <Zap size={10} />}
+            {bounty.urgency === 'exam-week' && <Trophy size={10} />}
+            {urgencyLabel}
+          </Badge>
+          <Badge tone="white">{bounty.topic}</Badge>
+        </div>
+        <div className="bounty-reward-pill" aria-label={`Bounty reward ${bounty.rewardPoints} points`}>
+          <strong>+{bounty.rewardPoints}</strong>
+          <span>pts</span>
+        </div>
+      </div>
+
+      <h3 className="bounty-title">{bounty.title}</h3>
+      <p className="bounty-desc">{bounty.description}</p>
+
+      <div className="bounty-meta-row">
+        <span>Posted by <strong>{bounty.postedBy}</strong></span>
+        <span className="bounty-deadline">
+          <Clock3 size={12} /> {bounty.deadline}
+        </span>
+      </div>
+
+      <div className="bounty-card-foot">
+        <div className="bounty-status-copy">
+          {bounty.status === 'open' && <span className="bounty-open-hint">Open · First solver claims</span>}
+          {bounty.status === 'claimed' && (
+            <span className="bounty-claimed-hint">
+              Claimed by <strong>{bounty.claimedBy || 'Jordan Davis'}</strong>
+            </span>
+          )}
+          {bounty.status === 'solved' && (
+            <span className="bounty-solved-hint">
+              <Check size={13} /> Solved · +{bounty.rewardPoints} pts awarded
+            </span>
+          )}
+        </div>
+
+        {bounty.status === 'open' && (
+          <Button size="sm" onClick={() => onClaim(bounty.id)}>
+            Claim Bounty <ArrowRight size={14} />
+          </Button>
+        )}
+        {bounty.status === 'claimed' && (
+          <Button size="sm" variant="dark" onClick={() => onSolve(bounty.id)}>
+            <Check size={14} /> Mark Solved & Collect
+          </Button>
+        )}
+        {bounty.status === 'solved' && (
+          <span className="bounty-solved-pill" aria-disabled="true">
+            Solved · +{bounty.rewardPoints} pts awarded
+          </span>
+        )}
+      </div>
     </Card>
   );
 }

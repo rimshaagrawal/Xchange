@@ -5,25 +5,30 @@ import {
   Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic2, MoreHorizontal, PenTool,
   Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
 } from 'lucide-react';
-import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, WeeklyCalendar } from '@/components';
+import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
-import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type Student, type StudyBuddyContract } from '@/data/mock';
+import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type BountyItem, type Student, type StudyBuddyContract } from '@/data/mock';
 import {
   adjustPointsBalance,
+  claimBounty,
+  createBounty,
   createSessionRequest,
   getContractForPartner,
   getCurrentRole,
   getDemoAccount,
   getPointsBalance,
   getSessionById,
+  listBounties,
   listSessionsForAccount,
   listStudyBuddyContracts,
   logStudyBuddySession,
   resetDemoSessions,
   respondToSessionRequest,
+  solveBounty,
   startStudyBuddyContract,
   subscribeToDataChanges,
   switchDemoRole,
+  type CreateBountyInput,
 } from '@/lib/api';
 import {
   LEARNING_GOAL_OPTIONS,
@@ -545,6 +550,7 @@ function Dashboard({
   sessions,
   pointsBalance,
   contracts,
+  bounties,
   onLogBuddySession,
   onStartContract,
   onRequest,
@@ -553,6 +559,7 @@ function Dashboard({
   sessions: SessionRecord[];
   pointsBalance: number;
   contracts: StudyBuddyContract[];
+  bounties: BountyItem[];
   onLogBuddySession: (contractId: string) => void;
   onStartContract: (student: Student) => void;
   onRequest: (student: Student) => void;
@@ -562,6 +569,10 @@ function Dashboard({
     (session) => session.status === 'Pending' && session.tutorId === account.id
   );
   const activeStreaksCount = contracts.filter((contract) => contract.streakActive).length;
+  const urgentBounties = bounties.filter(
+    (bounty) => bounty.status === 'open' && (bounty.urgency === 'urgent' || bounty.urgency === 'exam-week')
+  );
+  const topReward = urgentBounties.reduce((max, item) => Math.max(max, item.rewardPoints), 0);
   const firstName = account.name.split(' ')[0];
   return (
     <>
@@ -590,6 +601,23 @@ function Dashboard({
         <Card className="streak-dashboard"><div className="streak-icon large"><Zap size={20} fill="currentColor" /></div><div><span className="card-eyebrow">Your momentum</span><strong>4 day streak</strong><p>Two more sessions to unlock your next badge.</p></div><ProgressBar value={62} tone="pink" /><span className="progress-caption">3 of 5 weekly goal</span></Card>
         <Card className="quick-card"><span className="card-eyebrow">Quick actions</span><div className="quick-actions"><button onClick={() => go('/matches')}><Compass size={18} /><span>Find a match</span></button><button onClick={() => go('/doubts')}><CircleHelp size={18} /><span>Ask a doubt</span></button><button onClick={() => go('/pods')}><Users size={18} /><span>Create a pod</span></button><button onClick={() => go('/sessions?tab=availability')}><Clock3 size={18} /><span>Set availability</span></button></div></Card>
       </div>
+      {urgentBounties.length > 0 && (
+        <div className="bounty-strip">
+          <div className="bounty-strip-icon"><Zap size={18} /></div>
+          <div>
+            <div className="bounty-strip-head">
+              <strong>Exam-Week Bounty Board</strong>
+              <Badge tone="cream">Up to +{topReward} pts</Badge>
+            </div>
+            <span>
+              {urgentBounties.length} urgent open {urgentBounties.length === 1 ? 'bounty needs' : 'bounties need'} a quick solver: {urgentBounties[0].courseCode ? `${urgentBounties[0].courseCode} — ` : ''}{urgentBounties[0].title}
+            </span>
+          </div>
+          <Button variant="dark" size="sm" onClick={() => go('/doubts?tab=bounties')}>
+            Browse bounties <ArrowRight size={14} />
+          </Button>
+        </div>
+      )}
       <div className="dashboard-columns">
         <div className="dashboard-main">
           <SectionHeading title="Upcoming sessions" link="View all" onLink={() => go('/sessions')} />
@@ -1214,10 +1242,394 @@ function SessionDetails({
   );
 }
 
-function Doubts() {
+function Doubts({
+  bounties,
+  pointsBalance,
+  onClaimBounty,
+  onSolveBounty,
+  onCreateBounty,
+}: {
+  bounties: BountyItem[];
+  pointsBalance: number;
+  onClaimBounty: (bountyId: string) => void;
+  onSolveBounty: (bountyId: string) => void;
+  onCreateBounty: (input: CreateBountyInput) => { ok: true } | { ok: false; error: string };
+}) {
+  const initialTab = new URLSearchParams(window.location.search).get('tab') === 'bounties' ? 'bounties' : 'feed';
+  const [activeTab, setActiveTab] = useState<'feed' | 'bounties'>(initialTab);
+  const [bountyFilter, setBountyFilter] = useState<'all' | 'urgent' | 'exam-week' | 'open' | 'claimed' | 'solved'>('all');
+  const [bountyQuery, setBountyQuery] = useState('');
   const [ask, setAsk] = useState(false);
+  const [postBountyOpen, setPostBountyOpen] = useState(false);
   const [liked, setLiked] = useState<number[]>([]);
-  return <><PageTitle eyebrow="Learn out loud" title="Doubt feed" description="Ask the question you almost didn’t. Someone on campus probably knows." action={<Button onClick={() => setAsk(true)}>Ask a doubt <Plus size={16} /></Button>} /><div className="stuck-mode"><div className="stuck-icon"><Zap size={20} /></div><div><strong>Stuck Mode</strong><span>Upload a screenshot or snippet and find someone who can help soon.</span></div><Button variant="dark" size="sm" onClick={() => setAsk(true)}>I’m stuck <ArrowRight size={14} /></Button></div><div className="feed-toolbar"><div className="big-search"><Search size={17} /><input placeholder="Search doubts" /></div><div className="filter-pills"><button className="active">All</button><button>My skills</button><button>Unanswered</button><button><Filter size={14} /> Filters</button></div></div><div className="doubt-layout"><div className="question-list">{questions.map((question) => <Card className="question-card" key={question.id}><div className="question-votes"><button className={liked.includes(question.id) ? 'liked' : ''} onClick={() => setLiked((current) => current.includes(question.id) ? current.filter((id) => id !== question.id) : [...current, question.id])}><ThumbsUp size={16} /></button><strong>{question.votes + (liked.includes(question.id) ? 1 : 0)}</strong><span>helpful</span></div><div className="question-main"><div className="question-meta"><Avatar initials={question.initials} tone={question.accent} size="sm" /><span>{question.author} · {question.time}</span><Badge tone={question.accent}>{question.tag}</Badge></div><h3>{question.title}</h3><p>{question.body}</p><div className="question-footer"><span><MessageCircle size={14} /> {question.answers} answers</span><button onClick={() => setAsk(true)}>View question <ArrowRight size={14} /></button></div></div></Card>)}</div><Card className="answer-side"><div className="answer-side-icon"><Sparkles size={18} /></div><h3>Have a useful answer?</h3><p>Helping someone for ten minutes can earn you points and a reputation for being generous with your brain.</p><Button variant="outline" onClick={() => setAsk(true)}>Browse unanswered <ArrowRight size={14} /></Button></Card></div>{ask && <DoubtModal onClose={() => setAsk(false)} />}</>;
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      if (new URLSearchParams(window.location.search).get('tab') === 'bounties') {
+        setActiveTab('bounties');
+      }
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
+
+  const openBountiesCount = bounties.filter((item) => item.status === 'open').length;
+  const filteredBounties = bounties.filter((bounty) => {
+    const matchesFilter =
+      bountyFilter === 'all' ||
+      bounty.urgency === bountyFilter ||
+      bounty.status === bountyFilter;
+    const haystack = `${bounty.title} ${bounty.courseCode || ''} ${bounty.topic} ${bounty.description}`.toLowerCase();
+    return matchesFilter && haystack.includes(bountyQuery.toLowerCase());
+  });
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="Learn out loud"
+        title={activeTab === 'bounties' ? 'Exam-Week Bounty Board' : 'Doubt feed'}
+        description={
+          activeTab === 'bounties'
+            ? 'Time-sensitive problems with surge point rewards. Claim first, solve clearly, collect instantly.'
+            : 'Ask the question you almost didn’t. Someone on campus probably knows.'
+        }
+        action={
+          activeTab === 'bounties' ? (
+            <Button onClick={() => setPostBountyOpen(true)}>Post a Bounty <Plus size={16} /></Button>
+          ) : (
+            <div className="doubt-head-actions">
+              <Button variant="outline" onClick={() => setPostBountyOpen(true)}>Post a Bounty</Button>
+              <Button onClick={() => setAsk(true)}>Ask a doubt <Plus size={16} /></Button>
+            </div>
+          )
+        }
+      />
+
+      <div className="stuck-mode">
+        <div className="stuck-icon"><Zap size={20} /></div>
+        <div>
+          <strong>Stuck Mode · Surge Points</strong>
+          <span>{openBountiesCount} open campus {openBountiesCount === 1 ? 'bounty' : 'bounties'} ready to claim. Solve urgent exam-week questions for bonus points.</span>
+        </div>
+        <Button variant="dark" size="sm" onClick={() => { setActiveTab('bounties'); go('/doubts?tab=bounties'); }}>
+          Open Bounty Board <ArrowRight size={14} />
+        </Button>
+      </div>
+
+      <div className="tabs-row doubt-tabs-row">
+        <div className="tabs">
+          <button className={activeTab === 'feed' ? 'active' : ''} onClick={() => setActiveTab('feed')}>
+            Doubt feed
+          </button>
+          <button className={activeTab === 'bounties' ? 'active' : ''} onClick={() => setActiveTab('bounties')}>
+            Bounty Board <span>{openBountiesCount}</span>
+          </button>
+        </div>
+        <div className="bounty-balance-chip">
+          <Coins size={14} />
+          <span>Balance: <strong>{pointsBalance} pts</strong></span>
+        </div>
+      </div>
+
+      {activeTab === 'feed' ? (
+        <>
+          <div className="feed-toolbar">
+            <div className="big-search"><Search size={17} /><input placeholder="Search doubts" /></div>
+            <div className="filter-pills">
+              <button className="active">All</button>
+              <button>My skills</button>
+              <button>Unanswered</button>
+              <button><Filter size={14} /> Filters</button>
+            </div>
+          </div>
+          <div className="doubt-layout">
+            <div className="question-list">
+              {questions.map((question) => (
+                <Card className="question-card" key={question.id}>
+                  <div className="question-votes">
+                    <button
+                      className={liked.includes(question.id) ? 'liked' : ''}
+                      onClick={() => setLiked((current) => current.includes(question.id) ? current.filter((id) => id !== question.id) : [...current, question.id])}
+                    >
+                      <ThumbsUp size={16} />
+                    </button>
+                    <strong>{question.votes + (liked.includes(question.id) ? 1 : 0)}</strong>
+                    <span>helpful</span>
+                  </div>
+                  <div className="question-main">
+                    <div className="question-meta">
+                      <Avatar initials={question.initials} tone={question.accent} size="sm" />
+                      <span>{question.author} · {question.time}</span>
+                      <Badge tone={question.accent}>{question.tag}</Badge>
+                    </div>
+                    <h3>{question.title}</h3>
+                    <p>{question.body}</p>
+                    <div className="question-footer">
+                      <span><MessageCircle size={14} /> {question.answers} answers</span>
+                      <button onClick={() => setAsk(true)}>View question <ArrowRight size={14} /></button>
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+            <Card className="answer-side">
+              <div className="answer-side-icon"><Sparkles size={18} /></div>
+              <h3>Need an answer fast?</h3>
+              <p>Post an exam-week bounty with surge points so campus tutors jump on your problem first.</p>
+              <Button variant="outline" onClick={() => setPostBountyOpen(true)}>Post a Bounty <ArrowRight size={14} /></Button>
+            </Card>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="feed-toolbar">
+            <div className="big-search">
+              <Search size={17} />
+              <input
+                value={bountyQuery}
+                onChange={(event) => setBountyQuery(event.target.value)}
+                placeholder="Search bounties by course code, topic, or title"
+              />
+            </div>
+            <div className="filter-pills">
+              {([
+                ['all', 'All'],
+                ['urgent', 'Urgent'],
+                ['exam-week', 'Exam Week'],
+                ['open', 'Open'],
+                ['claimed', 'Claimed'],
+                ['solved', 'Solved'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={bountyFilter === key ? 'active' : ''}
+                  onClick={() => setBountyFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bounty-grid">
+            {filteredBounties.map((bounty) => (
+              <BountyCard
+                key={bounty.id}
+                bounty={bounty}
+                onClaim={onClaimBounty}
+                onSolve={onSolveBounty}
+              />
+            ))}
+          </div>
+          {filteredBounties.length === 0 && (
+            <EmptyState
+              icon={<Zap size={24} />}
+              title="No bounties match this filter"
+              description="Try another filter or post the first bounty for this course."
+              action={<Button size="sm" onClick={() => { setBountyFilter('all'); setBountyQuery(''); }}>Clear filters</Button>}
+            />
+          )}
+        </>
+      )}
+
+      {ask && <DoubtModal onClose={() => setAsk(false)} />}
+      {postBountyOpen && (
+        <BountyModal
+          pointsBalance={pointsBalance}
+          onSubmit={onCreateBounty}
+          onClose={() => setPostBountyOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+const DEADLINE_OPTIONS = [
+  'In 2h',
+  'In 3h',
+  'Tonight 11:00 PM',
+  'Tomorrow 9:00 AM',
+  'Tomorrow 5:00 PM',
+  'Fri 6:00 PM',
+] as const;
+
+function BountyModal({
+  pointsBalance,
+  onSubmit,
+  onClose,
+}: {
+  pointsBalance: number;
+  onSubmit: (input: CreateBountyInput) => { ok: true } | { ok: false; error: string };
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [courseCode, setCourseCode] = useState('');
+  const [topic, setTopic] = useState('');
+  const [description, setDescription] = useState('');
+  const [urgency, setUrgency] = useState<BountyItem['urgency']>('exam-week');
+  const [deadline, setDeadline] = useState<string>('Tonight 11:00 PM');
+  const [rewardPoints, setRewardPoints] = useState(50);
+  const [error, setError] = useState('');
+  const [posted, setPosted] = useState(false);
+
+  const clampedReward = Math.min(150, Math.max(15, Number.isFinite(rewardPoints) ? rewardPoints : 50));
+  const projectedBalance = pointsBalance - clampedReward;
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    const result = onSubmit({
+      title,
+      courseCode,
+      topic,
+      description,
+      urgency,
+      deadline,
+      rewardPoints: clampedReward,
+    });
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setPosted(true);
+  };
+
+  return (
+    <Modal title={posted ? 'Bounty posted' : 'Post a Bounty'} onClose={onClose}>
+      {posted ? (
+        <div className="success-modal">
+          <div className="success-icon"><Check size={24} /></div>
+          <h3>Surge bounty is live.</h3>
+          <p>{clampedReward} pts were reserved from your wallet and will be awarded to the first peer who solves it.</p>
+          <div className="booking-summary confirmed">
+            <div><span>Title</span><strong>{title}</strong></div>
+            <div><span>Reward</span><strong>+{clampedReward} pts</strong></div>
+            <div><span>Remaining balance</span><strong>{pointsBalance} pts</strong></div>
+          </div>
+          <Button onClick={onClose}>Back to Bounty Board</Button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit}>
+          <label className="field-label" htmlFor="bounty-title">Problem title <span className="required-mark">Required</span></label>
+          <input
+            id="bounty-title"
+            className="field"
+            value={title}
+            onChange={(event) => { setTitle(event.target.value); if (error) setError(''); }}
+            placeholder="e.g. Fix recurrence relation in divide-and-conquer proof"
+            maxLength={120}
+          />
+
+          <div className="bounty-form-row">
+            <div>
+              <label className="field-label" htmlFor="bounty-course">Course code <span>Optional</span></label>
+              <input
+                id="bounty-course"
+                className="field"
+                value={courseCode}
+                onChange={(event) => setCourseCode(event.target.value)}
+                placeholder="e.g. CS 201"
+                maxLength={20}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="bounty-topic">Topic <span className="required-mark">Required</span></label>
+              <input
+                id="bounty-topic"
+                className="field"
+                value={topic}
+                onChange={(event) => { setTopic(event.target.value); if (error) setError(''); }}
+                placeholder="e.g. Dynamic programming"
+                maxLength={40}
+              />
+            </div>
+          </div>
+
+          <label className="field-label" htmlFor="bounty-desc">Description</label>
+          <textarea
+            id="bounty-desc"
+            className="field textarea"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Share what you've tried and what you need checked..."
+            maxLength={350}
+          />
+
+          <div className="bounty-form-row">
+            <div>
+              <label className="field-label" htmlFor="bounty-urgency">Urgency</label>
+              <select
+                id="bounty-urgency"
+                className="field"
+                value={urgency}
+                onChange={(event) => setUrgency(event.target.value as BountyItem['urgency'])}
+              >
+                <option value="urgent">Urgent</option>
+                <option value="exam-week">Exam Week</option>
+                <option value="standard">Standard</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="bounty-deadline">Deadline</label>
+              <select
+                id="bounty-deadline"
+                className="field"
+                value={deadline}
+                onChange={(event) => setDeadline(event.target.value)}
+              >
+                {DEADLINE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <label className="field-label" htmlFor="bounty-reward-range">
+            Reward points <span>15–150 pts</span>
+          </label>
+          <div className="bounty-reward-control">
+            <input
+              id="bounty-reward-range"
+              type="range"
+              min={15}
+              max={150}
+              step={5}
+              value={clampedReward}
+              onChange={(event) => { setRewardPoints(Number(event.target.value)); if (error) setError(''); }}
+            />
+            <input
+              type="number"
+              className="field bounty-reward-number"
+              aria-label="Reward points amount"
+              min={15}
+              max={150}
+              value={rewardPoints}
+              onChange={(event) => { setRewardPoints(Number(event.target.value)); if (error) setError(''); }}
+            />
+          </div>
+
+          <div className="booking-summary">
+            <span className="card-eyebrow">Wallet escrow preview</span>
+            <div><span>Current balance</span><strong>{pointsBalance} pts</strong></div>
+            <div><span>Bounty reward</span><strong>-{clampedReward} pts</strong></div>
+            <div className="summary-total">
+              <span>Balance after posting</span>
+              <strong className={projectedBalance < 0 ? 'bounty-insufficient' : ''}>{projectedBalance} pts</strong>
+            </div>
+          </div>
+
+          {error && <p className="form-error" role="alert">{error}</p>}
+
+          <div className="modal-actions">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={projectedBalance < 0}>
+              Post Bounty (-{clampedReward} pts) <Send size={15} />
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
 }
 function DoubtModal({ onClose }: { onClose: () => void }) { const [posted, setPosted] = useState(false); return <Modal title={posted ? 'Doubt posted' : 'Ask a doubt'} onClose={onClose}>{posted ? <div className="success-modal"><div className="success-icon"><Check size={24} /></div><h3>It’s out in the world.</h3><p>Your campus community can now help you get unstuck.</p><Button onClick={onClose}>Back to feed</Button></div> : <><label className="field-label">What are you stuck on?</label><input className="field" placeholder="Give your question a clear title" /><label className="field-label">Add some context</label><textarea className="field textarea tall" placeholder="Share what you’ve tried and where it breaks down..." /><div className="upload-box"><Image size={19} /><span>Attach a screenshot or file <small>PNG, JPG, PDF up to 10MB</small></span><button><Plus size={15} /></button></div><div className="modal-actions"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => setPosted(true)}>Post doubt <Send size={15} /></Button></div></>}</Modal>; }
 
@@ -1371,9 +1783,35 @@ function App() {
   const pendingCount = accountSessions.filter((session) => session.status === 'Pending').length;
   const pointsBalance = getPointsBalance();
   const contracts = listStudyBuddyContracts();
+  const bounties = listBounties();
 
   const handleSwitchRole = (nextRole: DemoRole) => {
     switchDemoRole(nextRole);
+  };
+
+  const handleClaimBounty = (bountyId: string) => {
+    const result = claimBounty(bountyId, account.name);
+    if (!result.ok) {
+      showToast(result.error);
+      return;
+    }
+    showToast(`Claimed "${result.bounty.title}"! Mark it solved to collect +${result.bounty.rewardPoints} pts.`);
+  };
+
+  const handleSolveBounty = (bountyId: string) => {
+    const result = solveBounty(bountyId);
+    if (!result.ok) {
+      showToast(result.error);
+      return;
+    }
+    showToast(`Bounty solved! +${result.bounty.rewardPoints} pts awarded (balance: ${result.newBalance} pts).`);
+  };
+
+  const handleCreateBounty = (input: CreateBountyInput): { ok: true } | { ok: false; error: string } => {
+    const result = createBounty(input, account.name);
+    if (!result.ok) return result;
+    showToast(`Bounty posted! -${result.bounty.rewardPoints} pts reserved (balance: ${result.newBalance} pts).`);
+    return { ok: true };
   };
 
   const handleLogBuddySession = (contractId: string) => {
@@ -1428,6 +1866,7 @@ function App() {
         sessions={accountSessions}
         pointsBalance={pointsBalance}
         contracts={contracts}
+        bounties={bounties}
         onLogBuddySession={handleLogBuddySession}
         onStartContract={handleStartContract}
         onRequest={setRequest}
@@ -1442,7 +1881,15 @@ function App() {
     )
     : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} />
     : path.startsWith('/sessions/') ? <SessionDetails sessionId={path.split('/')[2]} account={account} />
-    : path === '/doubts' ? <Doubts />
+    : path === '/doubts' ? (
+      <Doubts
+        bounties={bounties}
+        pointsBalance={pointsBalance}
+        onClaimBounty={handleClaimBounty}
+        onSolveBounty={handleSolveBounty}
+        onCreateBounty={handleCreateBounty}
+      />
+    )
     : path === '/pods' ? <Pods />
     : path.startsWith('/pods/') ? <PodDetails />
     : path === '/communities' ? <Communities />
@@ -1481,6 +1928,7 @@ function App() {
         sessions={accountSessions}
         pointsBalance={pointsBalance}
         contracts={contracts}
+        bounties={bounties}
         onLogBuddySession={handleLogBuddySession}
         onStartContract={handleStartContract}
         onRequest={setRequest}

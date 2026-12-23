@@ -313,3 +313,56 @@ h1 em, h2 em { font-style: italic; color: var(--cola); }
 
 @media (max-width: 1050px) { .buddy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .orbit-picker-body { grid-template-columns: 1fr; } .orbit-dial-stage { margin: 0 auto; } }
 @media (max-width: 760px) { .buddy-grid, .orbit-skill-rows { grid-template-columns: 1fr; } .orbit-picker-card { padding: 18px 16px; } .orbit-dial { width: min(216px, 72vw); height: min(216px, 72vw); } .orbit-hub { width: 92px; height: 92px; } .wallet-streak-banner { flex-wrap: wrap; } .toast-banner { right: 16px; left: 16px; bottom: 16px; max-width: none; } }
+
+/* Feature 2: Exam-Week Bounty Board (Surge Points) */
+.bounty-strip { display: flex; align-items: center; gap: 14px; padding: 15px 18px; border-radius: 14px; background: var(--cola); color: var(--white); margin-bottom: 30px; }
+.bounty-strip-icon { width: 40px; height: 40px; border-radius: 11px; background: var(--cream); color: var(--cola); display: grid; place-items: center; flex: 0 0 auto; }
+.bounty-strip > div:nth-child(2) { flex: 1; min-width: 0; }
+.bounty-strip-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bounty-strip strong { font-size: 13px; color: var(--white); }
+.bounty-strip > div:nth-child(2) > span { display: block; color: #f0d7da; font-size: 11.5px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.doubt-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.doubt-tabs-row { margin-bottom: 18px; }
+.bounty-balance-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.bounty-balance-chip strong { color: var(--cola); font: 600 12px 'DM Mono', monospace; }
+
+.bounty-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.bounty-card { padding: 20px; display: flex; flex-direction: column; gap: 12px; border-color: var(--line); background: var(--white); transition: transform .15s, box-shadow .15s; }
+.bounty-card:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(107,31,42,.08); }
+.bounty-urgent { border-top: 3px solid var(--cola); }
+.bounty-exam-week { border-top: 3px solid var(--pink); }
+.bounty-standard { border-top: 3px solid var(--cream); }
+.bounty-status-solved { opacity: .82; background: var(--soft); }
+
+.bounty-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bounty-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bounty-course-pill { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 7px; background: var(--charcoal); color: var(--cream); font: 600 10.5px 'DM Mono', monospace; letter-spacing: .04em; }
+.bounty-reward-pill { display: flex; align-items: baseline; gap: 3px; padding: 7px 12px; border-radius: 12px; background: var(--cream); color: var(--cola); border: 1px solid rgba(107,31,42,.18); flex: 0 0 auto; }
+.bounty-reward-pill strong { font: 600 19px var(--serif); line-height: 1; }
+.bounty-reward-pill span { font: 500 10px 'DM Mono', monospace; text-transform: uppercase; }
+
+.bounty-title { color: var(--cola); font: 600 20px/1.2 var(--serif); letter-spacing: -.02em; }
+.bounty-desc { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.bounty-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.bounty-meta-row strong { color: var(--charcoal); }
+.bounty-deadline { display: inline-flex; align-items: center; gap: 5px; font: 500 10.5px 'DM Mono', monospace; color: var(--cola); background: var(--soft); padding: 4px 8px; border-radius: 999px; }
+
+.bounty-card-foot { margin-top: auto; padding-top: 13px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bounty-status-copy { font-size: 11px; color: var(--muted); }
+.bounty-claimed-hint strong { color: var(--cola); }
+.bounty-solved-hint { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-weight: 600; }
+.bounty-solved-pill { display: inline-flex; align-items: center; padding: 7px 12px; border-radius: 999px; background: #edf3ea; color: var(--green); font: 600 10.5px 'DM Mono', monospace; }
+
+.bounty-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bounty-reward-control { display: grid; grid-template-columns: 1fr 84px; gap: 12px; align-items: center; margin-top: 6px; }
+.bounty-reward-control input[type="range"] { accent-color: var(--cola); width: 100%; }
+.bounty-reward-number { margin-top: 0; text-align: center; font: 600 13px 'DM Mono', monospace; color: var(--cola); }
+.bounty-insufficient { color: #9d2b35 !important; }
+
+@media (max-width: 760px) {
+  .bounty-strip { flex-wrap: wrap; }
+  .bounty-strip > div:nth-child(2) > span { white-space: normal; }
+  .bounty-grid, .bounty-form-row { grid-template-columns: 1fr; }
+  .doubt-tabs-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
