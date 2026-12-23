@@ -201,6 +201,27 @@ export function resetDemoSessions(): SessionRecord[] {
   return seeded;
 }
 
+export function completeSessionRecord(
+  sessionId: number
+): { ok: true; session: SessionRecord } | { ok: false; error: string } {
+  const all = loadSessionsFromStore();
+  const index = all.findIndex((session) => session.id === sessionId);
+  if (index === -1) {
+    return { ok: false, error: 'Session not found.' };
+  }
+  const updated: SessionRecord = {
+    ...all[index],
+    status: 'Completed',
+  };
+  const next = [...all];
+  next[index] = updated;
+  if (!saveSessionsToStore(next)) {
+    return { ok: false, error: 'Could not update session status.' };
+  }
+  notifyChange();
+  return { ok: true, session: updated };
+}
+
 /* ---------------- Points (synced via localStorage key: xchange-points) ---------------- */
 
 export function getPointsBalance(): number {

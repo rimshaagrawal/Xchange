@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
-  CircleHelp, Clock3, Code2, Coins, Compass, Copy, Edit3, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
-  Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic2, MoreHorizontal, PenTool,
-  Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, WalletCards, X, Zap,
+  CircleHelp, Clock3, Code2, Coins, Compass, Copy, Download, Edit3, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
+  Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic, Mic2, MicOff, MoreHorizontal, NotebookPen, PenTool, PhoneOff,
+  Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, Video, VideoOff, WalletCards, X, Zap,
 } from 'lucide-react';
 import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, FavoriteButton, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, useFavorites, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
-import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type BountyItem, type Student, type StudyBuddyContract } from '@/data/mock';
+import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type BountyItem, type MeetingChatMessage, type SessionRecap, type Student, type StudyBuddyContract } from '@/data/mock';
 import {
   adjustPointsBalance,
   claimBounty,
+  completeSessionRecord,
   createBounty,
   createSessionRequest,
   getContractForPartner,
@@ -31,6 +32,16 @@ import {
   type CreateBountyInput,
 } from '@/lib/api';
 import {
+  formatRecapMarkdown,
+  generateRecap,
+  getRecapById,
+  getRecapBySessionId,
+  loadRecaps,
+  saveRecap,
+  subscribeToRecaps,
+  updateRecap,
+} from '@/services/recap';
+import {
   LEARNING_GOAL_OPTIONS,
   type DemoAccount,
   type DemoRole,
@@ -39,7 +50,7 @@ import {
 } from '@/lib/types';
 
 const navGroups = [
-  { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'Favourite tutors', icon: Bookmark, path: '/favorites' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
+  { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'Favourite tutors', icon: Bookmark, path: '/favorites' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'My Notes', icon: NotebookPen, path: '/recaps' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
   { label: 'Campus', items: [{ label: 'Study pods', icon: Users, path: '/pods' }, { label: 'Communities', icon: MessageSquare, path: '/communities' }, { label: 'Wallet & points', icon: WalletCards, path: '/wallet' }, { label: 'Messages', icon: MessageCircle, path: '/messages' }] },
   { label: 'Personal', items: [{ label: 'My profile', icon: UserRound, path: '/profile' }, { label: 'Settings', icon: SettingsIcon, path: '/settings' }] },
 ];
@@ -97,6 +108,7 @@ function SidebarNavContent({
   account,
   pendingCount,
   favoritesCount,
+  recapsCount,
   onSwitchRole,
   onNavigate,
 }: {
@@ -104,6 +116,7 @@ function SidebarNavContent({
   account: DemoAccount;
   pendingCount: number;
   favoritesCount: number;
+  recapsCount: number;
   onSwitchRole: (role: DemoRole) => void;
   onNavigate?: () => void;
 }) {
@@ -139,6 +152,7 @@ function SidebarNavContent({
                   {item.label === 'Messages' && <span className="side-count">2</span>}
                   {item.label === 'My sessions' && pendingCount > 0 && <span className="side-count">{pendingCount}</span>}
                   {item.label === 'Favourite tutors' && favoritesCount > 0 && <span className="side-count">{favoritesCount}</span>}
+                  {item.label === 'My Notes' && recapsCount > 0 && <span className="side-count">{recapsCount}</span>}
                 </button>
               );
             })}
@@ -164,18 +178,20 @@ function Sidebar({
   account,
   pendingCount,
   favoritesCount,
+  recapsCount,
   onSwitchRole,
 }: {
   path: string;
   account: DemoAccount;
   pendingCount: number;
   favoritesCount: number;
+  recapsCount: number;
   onSwitchRole: (role: DemoRole) => void;
 }) {
   return (
     <aside className="sidebar">
       <div className="side-logo"><Logo light /></div>
-      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} onSwitchRole={onSwitchRole} />
+      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} recapsCount={recapsCount} onSwitchRole={onSwitchRole} />
     </aside>
   );
 }
@@ -250,6 +266,7 @@ function AppLayout({
   account,
   pendingCount,
   favoritesCount,
+  recapsCount,
   onSwitchRole,
   children,
   title,
@@ -258,6 +275,7 @@ function AppLayout({
   account: DemoAccount;
   pendingCount: number;
   favoritesCount: number;
+  recapsCount: number;
   onSwitchRole: (role: DemoRole) => void;
   children: React.ReactNode;
   title?: string;
@@ -275,7 +293,7 @@ function AppLayout({
 
   return (
     <div className="app-shell">
-      <Sidebar path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} onSwitchRole={onSwitchRole} />
+      <Sidebar path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} recapsCount={recapsCount} onSwitchRole={onSwitchRole} />
       {mobileMenuOpen && (
         <div className="mobile-drawer-backdrop" onMouseDown={() => setMobileMenuOpen(false)}>
           <aside className="mobile-drawer" onMouseDown={(event) => event.stopPropagation()} aria-label="Mobile navigation">
@@ -295,6 +313,7 @@ function AppLayout({
               account={account}
               pendingCount={pendingCount}
               favoritesCount={favoritesCount}
+              recapsCount={recapsCount}
               onSwitchRole={onSwitchRole}
               onNavigate={() => setMobileMenuOpen(false)}
             />
@@ -854,12 +873,16 @@ function SessionCard({
   account,
   onOpen,
   onRespond,
+  onViewRecap,
+  recapId,
   showPendingDetails = false,
 }: {
   session: SessionRecord;
   account: DemoAccount;
   onOpen: () => void;
   onRespond?: (sessionId: number, action: 'accept' | 'decline') => void;
+  onViewRecap?: (recapId: string) => void;
+  recapId?: string;
   showPendingDetails?: boolean;
 }) {
   const isTutor = session.tutorId === account.id;
@@ -867,9 +890,10 @@ function SessionCard({
   const partnerInitials = isTutor ? session.learnerInitials : session.initials;
   const partnerRoleLabel = isTutor ? 'Learner' : 'Tutor';
   const showTutorActions = Boolean(onRespond && session.status === 'Pending' && isTutor);
+  const showRecapButton = Boolean(session.status === 'Completed' && recapId && onViewRecap);
 
   return (
-    <Card className={`session-card ${showPendingDetails ? 'session-card-expanded' : ''}`}>
+    <Card className={`session-card ${showPendingDetails || showRecapButton ? 'session-card-expanded' : ''}`}>
       <div className="session-card-main">
         <div className="date-block">
           <strong>{session.date.split(',')[0]}</strong>
@@ -904,6 +928,14 @@ function SessionCard({
           <ChevronRight size={18} />
         </button>
       </div>
+      {showRecapButton && (
+        <div className="session-recap-bar">
+          <span className="session-recap-hint"><NotebookPen size={13} /> Demo summary & study notes saved</span>
+          <Button variant="soft" size="sm" onClick={() => onViewRecap?.(recapId!)}>
+            View recap <ArrowRight size={13} />
+          </Button>
+        </div>
+      )}
       {showPendingDetails && (
         <div className="session-request-meta">
           <div className="request-meta-grid">
@@ -1170,9 +1202,11 @@ function LayoutGridIcon() { return <span className="layout-grid-icon"><i /><i />
 function SessionsPage({
   account,
   sessions,
+  recaps,
 }: {
   account: DemoAccount;
   sessions: SessionRecord[];
+  recaps: SessionRecap[];
 }) {
   const initialParam = new URLSearchParams(window.location.search).get('tab');
   const initialTab =
@@ -1353,16 +1387,21 @@ function SessionsPage({
         </Card>
       ) : (
         <div className="full-session-list">
-          {visible.map((session) => (
-            <SessionCard
-              key={session.id}
-              session={session}
-              account={account}
-              showPendingDetails={tab === 'Pending Requests'}
-              onRespond={handleRespond}
-              onOpen={() => go(`/sessions/${session.id}`)}
-            />
-          ))}
+          {visible.map((session) => {
+            const matchingRecap = recaps.find((recap) => recap.sessionId === session.id);
+            return (
+              <SessionCard
+                key={session.id}
+                session={session}
+                account={account}
+                recapId={matchingRecap?.id}
+                onViewRecap={(id) => go(`/recaps/${id}`)}
+                showPendingDetails={tab === 'Pending Requests'}
+                onRespond={handleRespond}
+                onOpen={() => go(`/sessions/${session.id}`)}
+              />
+            );
+          })}
           {visible.length === 0 && (
             <EmptyState
               icon={<Calendar size={24} />}
@@ -1427,6 +1466,7 @@ function SessionDetails({
   const partnerInitials = isTutor ? session.learnerInitials : session.initials;
   const partnerStudent = students.find((student) => student.id === (isTutor ? session.learnerId : session.tutorId));
   const badgeTone = session.status === 'Confirmed' ? 'pink' : session.status === 'Completed' ? 'white' : 'cream';
+  const existingRecap = getRecapBySessionId(session.id);
 
   const handleRespond = (action: 'accept' | 'decline') => {
     setError('');
@@ -1457,10 +1497,23 @@ function SessionDetails({
               <Button variant="outline" onClick={() => handleRespond('decline')}>Decline</Button>
               <Button onClick={() => handleRespond('accept')}><Check size={15} /> Accept request</Button>
             </>
+          ) : session.status === 'Completed' ? (
+            <>
+              <Button variant="soft" onClick={() => go('/recaps')}>All notes</Button>
+              {existingRecap && (
+                <Button onClick={() => go(`/recaps/${existingRecap.id}`)}>
+                  <NotebookPen size={15} /> View recap
+                </Button>
+              )}
+            </>
           ) : (
             <>
               <Button variant="soft"><MoreHorizontal size={17} /> More</Button>
-              {session.status === 'Confirmed' && <Button>Join session <ArrowRight size={15} /></Button>}
+              {session.status === 'Confirmed' && (
+                <Button onClick={() => go(`/sessions/${session.id}/room`)}>
+                  <Video size={15} /> Join session
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -1553,6 +1606,589 @@ function SessionDetails({
             <Button variant="soft" size="sm" disabled={session.status !== 'Confirmed'}>Check in</Button>
           </Card>
           <button className="report-link"><Flag size={14} /> Report a no-show</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function MeetingRoom({
+  sessionId,
+  account,
+  onNotify,
+}: {
+  sessionId: string;
+  account: DemoAccount;
+  onNotify: (message: string) => void;
+}) {
+  const parsedId = Number(sessionId);
+  const session = Number.isFinite(parsedId) ? getSessionById(parsedId) : null;
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [micMuted, setMicMuted] = useState(false);
+  const [camOff, setCamOff] = useState(false);
+  const [chatMessages, setChatMessages] = useState<MeetingChatMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [sharedNotes, setSharedNotes] = useState('');
+  const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    if (generating || !session) return;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((current) => current + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [generating, session]);
+
+  if (!session) {
+    return (
+      <>
+        <button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button>
+        <EmptyState
+          icon={<Video size={24} />}
+          title="Meeting room not found"
+          description="We could not find a session matching that ID."
+          action={<Button onClick={() => go('/sessions')}>Back to my sessions</Button>}
+        />
+      </>
+    );
+  }
+
+  const isParticipant = session.learnerId === account.id || session.tutorId === account.id;
+  if (!isParticipant) {
+    return (
+      <>
+        <button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button>
+        <EmptyState
+          icon={<Lock size={24} />}
+          title="Room is private to participants"
+          description={`Switch to ${session.learnerName} or ${session.tutor} to join this session room.`}
+          action={<Button onClick={() => go('/sessions')}>Back to my sessions</Button>}
+        />
+      </>
+    );
+  }
+
+  const mins = Math.floor(elapsedSeconds / 60);
+  const secs = elapsedSeconds % 60;
+  const formattedTimer = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const isTutor = session.tutorId === account.id;
+
+  const handleSendChat = (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = chatDraft.trim();
+    if (!trimmed) return;
+    const now = new Date();
+    const timeLabel = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    setChatMessages((current) => [
+      ...current,
+      {
+        id: `msg-${Date.now()}`,
+        sender: account.name.split(' ')[0],
+        role: isTutor ? 'tutor' : 'learner',
+        text: trimmed,
+        time: timeLabel,
+      },
+    ]);
+    setChatDraft('');
+  };
+
+  const handleEndSession = async () => {
+    if (generating) return;
+    setGenerating(true);
+    try {
+      const recap = await generateRecap(session, chatMessages, sharedNotes, elapsedSeconds);
+      saveRecap(recap);
+      completeSessionRecord(session.id);
+      onNotify('Session recap saved to My Notes.');
+      go(`/recaps/${recap.id}`);
+    } catch {
+      setGenerating(false);
+      onNotify('Could not generate recap. Please try again.');
+    }
+  };
+
+  return (
+    <div className="meeting-room-shell">
+      <div className="meeting-topbar">
+        <div className="meeting-title-group">
+          <button className="back-inline room-back" onClick={() => go(`/sessions/${session.id}`)} disabled={generating}>
+            <ArrowLeft size={15} /> Session details
+          </button>
+          <div>
+            <div className="meeting-title-row">
+              <h1>{session.skill}</h1>
+              <Badge tone="pink" dot>Simulated room</Badge>
+            </div>
+            <p>{session.topic} · {session.learningGoal}</p>
+          </div>
+        </div>
+        <div className="meeting-topbar-actions">
+          <div className="meeting-timer" aria-live="off" aria-label="Session timer">
+            <span className="timer-dot" />
+            <span>{formattedTimer}</span>
+          </div>
+          <Button variant="dark" onClick={handleEndSession} disabled={generating}>
+            <PhoneOff size={15} /> End session
+          </Button>
+        </div>
+      </div>
+
+      {generating ? (
+        <Card className="recap-loading-card" aria-live="polite">
+          <div className="recap-spinner" aria-hidden="true" />
+          <Badge tone="cream">Demo summary</Badge>
+          <h2>Generating your recap...</h2>
+          <p>Pulling together your agenda, meeting chat, and shared notepad into structured study notes.</p>
+        </Card>
+      ) : (
+        <div className="meeting-grid">
+          <div className="meeting-stage-col">
+            <div className="video-tiles">
+              <div className={`video-tile video-tile-tutor ${isTutor && camOff ? 'cam-off' : ''}`}>
+                <div className="video-tile-badge"><Badge tone="cream">Tutor</Badge></div>
+                <div className="video-tile-avatar">
+                  <Avatar initials={session.initials} tone="pink" size="xl" />
+                  <strong>{session.tutor}</strong>
+                  <span>{isTutor && camOff ? 'Camera paused (simulated)' : 'Simulated video feed'}</span>
+                </div>
+                <div className="video-tile-foot">
+                  <span>{session.tutor}</span>
+                  <span className="video-media-state">{isTutor && micMuted ? <MicOff size={13} /> : <Mic size={13} />}</span>
+                </div>
+              </div>
+
+              <div className={`video-tile video-tile-student ${!isTutor && camOff ? 'cam-off' : ''}`}>
+                <div className="video-tile-badge"><Badge tone="white">Student</Badge></div>
+                <div className="video-tile-avatar">
+                  <Avatar initials={session.learnerInitials} tone="cream" size="xl" />
+                  <strong>{session.learnerName}</strong>
+                  <span>{!isTutor && camOff ? 'Camera paused (simulated)' : 'Simulated video feed'}</span>
+                </div>
+                <div className="video-tile-foot">
+                  <span>{session.learnerName}</span>
+                  <span className="video-media-state">{!isTutor && micMuted ? <MicOff size={13} /> : <Mic size={13} />}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="meeting-controls">
+              <button
+                type="button"
+                className={`room-ctrl-btn ${micMuted ? 'off' : ''}`}
+                aria-pressed={micMuted}
+                onClick={() => setMicMuted((prev) => !prev)}
+              >
+                {micMuted ? <MicOff size={17} /> : <Mic size={17} />}
+                <span>{micMuted ? 'Unmute' : 'Mute'}</span>
+              </button>
+              <button
+                type="button"
+                className={`room-ctrl-btn ${camOff ? 'off' : ''}`}
+                aria-pressed={camOff}
+                onClick={() => setCamOff((prev) => !prev)}
+              >
+                {camOff ? <VideoOff size={17} /> : <Video size={17} />}
+                <span>{camOff ? 'Start video' : 'Stop video'}</span>
+              </button>
+              <span className="room-sim-note"><Info size={13} /> Prototype mode — no real video or audio is transmitted</span>
+            </div>
+
+            <Card className="room-notepad-card">
+              <div className="card-heading">
+                <div>
+                  <span className="card-eyebrow">Shared notepad</span>
+                  <h3>Topics & key points</h3>
+                </div>
+                <Badge tone="cream">Feeds into recap</Badge>
+              </div>
+              <textarea
+                className="field textarea room-notepad-input"
+                value={sharedNotes}
+                onChange={(event) => setSharedNotes(event.target.value)}
+                placeholder={'Jot down key concepts, questions ending with "?", or action items starting with "TODO:" or "- [ ] "...'}
+              />
+              <p className="settings-help">
+                <Info size={13} /> When you end the session, your recap is built strictly from this notepad, your chat messages, and the session agenda.
+              </p>
+            </Card>
+          </div>
+
+          <Card className="room-chat-card">
+            <div className="card-heading">
+              <div>
+                <span className="card-eyebrow">Meeting chat</span>
+                <h3>Live messages</h3>
+              </div>
+              <Badge tone="pink">{chatMessages.length}</Badge>
+            </div>
+            <div className="room-chat-list">
+              {chatMessages.length === 0 ? (
+                <div className="room-chat-empty">
+                  <MessageCircle size={20} />
+                  <p>No messages yet. Share links, questions, or quick reminders here.</p>
+                </div>
+              ) : (
+                chatMessages.map((msg) => (
+                  <div key={msg.id} className={`room-chat-msg ${msg.role === (isTutor ? 'tutor' : 'learner') ? 'own' : ''}`}>
+                    <div className="room-chat-msg-meta">
+                      <strong>{msg.sender}</strong>
+                      <span>{msg.time}</span>
+                    </div>
+                    <p>{msg.text}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            <form className="room-chat-form" onSubmit={handleSendChat}>
+              <input
+                value={chatDraft}
+                onChange={(event) => setChatDraft(event.target.value)}
+                placeholder="Type a message..."
+              />
+              <button type="submit" aria-label="Send message"><Send size={15} /></button>
+            </form>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecapsPage({ recaps }: { recaps: SessionRecap[] }) {
+  const [query, setQuery] = useState('');
+  const [skillFilter, setSkillFilter] = useState('All skills');
+  const [tutorFilter, setTutorFilter] = useState('All tutors');
+
+  const skillOptions = useMemo(
+    () => ['All skills', ...Array.from(new Set(recaps.map((recap) => recap.skill)))],
+    [recaps]
+  );
+  const tutorOptions = useMemo(
+    () => ['All tutors', ...Array.from(new Set(recaps.map((recap) => recap.tutor)))],
+    [recaps]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return recaps.filter((recap) => {
+      const matchesSkill = skillFilter === 'All skills' || recap.skill === skillFilter;
+      const matchesTutor = tutorFilter === 'All tutors' || recap.tutor === tutorFilter;
+      const haystack = `${recap.skill} ${recap.tutor} ${recap.summary} ${recap.studyNotes} ${recap.keyConcepts.join(' ')}`.toLowerCase();
+      return matchesSkill && matchesTutor && (!q || haystack.includes(q));
+    });
+  }, [recaps, query, skillFilter, tutorFilter]);
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="Saved study notes"
+        title="My Notes"
+        description="Automatic session recaps, key concepts, open questions, and checklists saved from every finished swap."
+        action={
+          <Button variant="outline" onClick={() => go('/sessions')}>
+            View sessions <ArrowRight size={15} />
+          </Button>
+        }
+      />
+
+      <div className="feed-toolbar recaps-toolbar">
+        <div className="big-search">
+          <Search size={17} />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search notes, skills, or tutors"
+          />
+        </div>
+        <div className="filter-selects">
+          <select aria-label="Filter by skill" value={skillFilter} onChange={(event) => setSkillFilter(event.target.value)}>
+            {skillOptions.map((item) => <option key={item}>{item}</option>)}
+          </select>
+          <select aria-label="Filter by tutor" value={tutorFilter} onChange={(event) => setTutorFilter(event.target.value)}>
+            {tutorOptions.map((item) => <option key={item}>{item}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {filtered.length > 0 ? (
+        <div className="recaps-grid">
+          {filtered.map((recap) => {
+            const doneCount = recap.actionItems.filter((item) => item.done).length;
+            return (
+              <Card key={recap.id} className="recap-card" onClick={() => go(`/recaps/${recap.id}`)}>
+                <div className="recap-card-top">
+                  <Badge tone="cream">Demo summary</Badge>
+                  <span className="recap-date-meta">{recap.date} · {recap.duration}</span>
+                </div>
+                <h3>{recap.skill}</h3>
+                <div className="recap-tutor-line">
+                  <Avatar initials={recap.tutorInitials} tone="pink" size="sm" />
+                  <span>with <strong>{recap.tutor}</strong></span>
+                </div>
+                <p className="recap-card-summary">{recap.summary}</p>
+                <div className="recap-card-foot">
+                  <span>
+                    {recap.actionItems.length > 0
+                      ? `${doneCount}/${recap.actionItems.length} action items done`
+                      : `${recap.keyConcepts.length} key concepts`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      go(`/recaps/${recap.id}`);
+                    }}
+                  >
+                    Open recap <ArrowRight size={13} />
+                  </button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      ) : (
+        <EmptyState
+          icon={<NotebookPen size={24} />}
+          title="No recaps match"
+          description="Finish a session from My sessions or clear your filters to view saved study notes."
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setQuery('');
+                setSkillFilter('All skills');
+                setTutorFilter('All tutors');
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function RecapDetailPage({
+  recapId,
+  onNotify,
+}: {
+  recapId: string;
+  onNotify: (message: string) => void;
+}) {
+  const [recap, setRecap] = useState<SessionRecap | null>(() => getRecapById(recapId));
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState(() => getRecapById(recapId)?.studyNotes || '');
+
+  useEffect(() => {
+    const sync = () => {
+      const fresh = getRecapById(recapId);
+      setRecap(fresh);
+      if (!isEditingNotes && fresh) setNotesDraft(fresh.studyNotes);
+    };
+    sync();
+    return subscribeToRecaps(sync);
+  }, [recapId, isEditingNotes]);
+
+  if (!recap) {
+    return (
+      <>
+        <button className="back-inline" onClick={() => go('/recaps')}><ArrowLeft size={15} /> Back to My Notes</button>
+        <EmptyState
+          icon={<NotebookPen size={24} />}
+          title="Recap not found"
+          description="This recap may have been cleared from browser storage."
+          action={<Button onClick={() => go('/recaps')}>Go to My Notes</Button>}
+        />
+      </>
+    );
+  }
+
+  const handleToggleAction = (actionId: string) => {
+    const nextItems = recap.actionItems.map((item) =>
+      item.id === actionId ? { ...item, done: !item.done } : item
+    );
+    const updated = updateRecap(recap.id, { actionItems: nextItems });
+    if (updated) setRecap(updated);
+  };
+
+  const handleSaveNotes = () => {
+    const updated = updateRecap(recap.id, { studyNotes: notesDraft });
+    if (updated) {
+      setRecap(updated);
+      setIsEditingNotes(false);
+      onNotify('Study notes saved.');
+    }
+  };
+
+  const handleCopy = async () => {
+    const markdown = formatRecapMarkdown(recap);
+    try {
+      await navigator.clipboard.writeText(markdown);
+      onNotify('Recap copied as Markdown.');
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = markdown;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+      onNotify('Recap copied as Markdown.');
+    }
+  };
+
+  const handleDownload = () => {
+    const markdown = formatRecapMarkdown(recap);
+    const slug = recap.skill.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug || 'session'}-recap.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    onNotify('Downloaded recap as .md file.');
+  };
+
+  const doneCount = recap.actionItems.filter((item) => item.done).length;
+
+  return (
+    <>
+      <button className="back-inline" onClick={() => go('/recaps')}><ArrowLeft size={15} /> Back to My Notes</button>
+
+      <div className="detail-head recap-detail-head">
+        <div>
+          <div className="recap-head-badges">
+            <Badge tone="cream" dot>Demo summary</Badge>
+            <Badge tone="pink">{recap.skill}</Badge>
+          </div>
+          <h1>{recap.skill} Recap</h1>
+          <p>{recap.date} · {recap.duration} · with {recap.tutor}</p>
+        </div>
+        <div className="detail-head-actions recap-head-actions">
+          <Button variant="outline" size="sm" onClick={handleCopy}>
+            <Copy size={14} /> Copy notes
+          </Button>
+          <Button variant="soft" size="sm" onClick={handleDownload}>
+            <Download size={14} /> Download .md
+          </Button>
+        </div>
+      </div>
+
+      <div className="recap-demo-banner">
+        <Info size={16} />
+        <span>
+          <strong>Demo summary:</strong> No real AI or audio transcription is connected yet. This recap is generated locally from your session agenda, chat, and shared notepad.
+        </span>
+      </div>
+
+      <div className="recap-detail-grid">
+        <div className="recap-main-col">
+          <Card className="recap-section-card">
+            <span className="card-eyebrow">Summary of what was covered</span>
+            <p className="recap-summary-text">{recap.summary}</p>
+          </Card>
+
+          <Card className="recap-section-card">
+            <div className="card-heading">
+              <div>
+                <span className="card-eyebrow">Study notes</span>
+                <h3>Editable notes</h3>
+              </div>
+              {isEditingNotes ? (
+                <div className="recap-edit-actions">
+                  <Button variant="ghost" size="sm" onClick={() => { setNotesDraft(recap.studyNotes); setIsEditingNotes(false); }}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" onClick={handleSaveNotes}>
+                    <Check size={14} /> Save notes
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => { setNotesDraft(recap.studyNotes); setIsEditingNotes(true); }}>
+                  <Edit3 size={14} /> Edit notes
+                </Button>
+              )}
+            </div>
+            {isEditingNotes ? (
+              <textarea
+                className="field textarea recap-notes-editor"
+                value={notesDraft}
+                onChange={(event) => setNotesDraft(event.target.value)}
+                placeholder="Write or refine your study notes..."
+              />
+            ) : recap.studyNotes.trim() ? (
+              <pre className="recap-notes-rendered">{recap.studyNotes}</pre>
+            ) : (
+              <p className="recap-empty-text">No study notes were captured yet. Click &ldquo;Edit notes&rdquo; to add your own.</p>
+            )}
+          </Card>
+        </div>
+
+        <div className="recap-side-col">
+          <Card className="recap-section-card">
+            <span className="card-eyebrow">Session details</span>
+            <div className="recap-meta-list">
+              <div><span>Tutor</span><strong>{recap.tutor}</strong></div>
+              <div><span>Skill</span><strong>{recap.skill}</strong></div>
+              <div><span>Date</span><strong>{recap.date}</strong></div>
+              <div><span>Duration</span><strong>{recap.duration}</strong></div>
+            </div>
+          </Card>
+
+          <Card className="recap-section-card">
+            <span className="card-eyebrow">Key concepts</span>
+            {recap.keyConcepts.length > 0 ? (
+              <ul className="recap-bullet-list">
+                {recap.keyConcepts.map((concept, idx) => (
+                  <li key={idx}>{concept}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="recap-empty-text">No key concepts extracted from this session.</p>
+            )}
+          </Card>
+
+          <Card className="recap-section-card">
+            <span className="card-eyebrow">Questions left open</span>
+            {recap.openQuestions.length > 0 ? (
+              <ul className="recap-bullet-list questions">
+                {recap.openQuestions.map((question, idx) => (
+                  <li key={idx}>{question}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="recap-empty-text">No open questions were recorded.</p>
+            )}
+          </Card>
+
+          <Card className="recap-section-card">
+            <div className="card-heading">
+              <span className="card-eyebrow">Action items</span>
+              {recap.actionItems.length > 0 && (
+                <Badge tone="pink">{doneCount}/{recap.actionItems.length}</Badge>
+              )}
+            </div>
+            {recap.actionItems.length > 0 ? (
+              <div className="recap-checklist">
+                {recap.actionItems.map((item) => (
+                  <label key={item.id} className={`recap-check-item ${item.done ? 'done' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={item.done}
+                      onChange={() => handleToggleAction(item.id)}
+                    />
+                    <span>{item.text}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="recap-empty-text">No action items recorded. Prefix lines with &ldquo;TODO:&rdquo; or &ldquo;- [ ] &rdquo; during sessions to auto-extract them.</p>
+            )}
+          </Card>
         </div>
       </div>
     </>
@@ -2083,12 +2719,19 @@ function App() {
   const [, setDataVersion] = useState(0);
   const [request, setRequest] = useState<Student | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [recaps, setRecaps] = useState<SessionRecap[]>(() => loadRecaps());
   const { favorites, isFavorite, toggleFavorite, restoreFavorite } = useFavorites();
 
   useEffect(() => {
     return subscribeToDataChanges(() => {
       setRole(getCurrentRole());
       setDataVersion((version) => version + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    return subscribeToRecaps(() => {
+      setRecaps(loadRecaps());
     });
   }, []);
 
@@ -2246,8 +2889,22 @@ function App() {
         onRequest={setRequest}
       />
     )
-    : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} />
+    : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} recaps={recaps} />
+    : path.startsWith('/sessions/') && path.endsWith('/room') ? (
+      <MeetingRoom
+        sessionId={path.split('/')[2]}
+        account={account}
+        onNotify={(msg) => showToast(msg)}
+      />
+    )
     : path.startsWith('/sessions/') ? <SessionDetails sessionId={path.split('/')[2]} account={account} />
+    : path === '/recaps' ? <RecapsPage recaps={recaps} />
+    : path.startsWith('/recaps/') ? (
+      <RecapDetailPage
+        recapId={path.split('/')[2]}
+        onNotify={(msg) => showToast(msg)}
+      />
+    )
     : path === '/doubts' ? (
       <Doubts
         bounties={bounties}
@@ -2314,6 +2971,7 @@ function App() {
       account={account}
       pendingCount={pendingCount}
       favoritesCount={favorites.length}
+      recapsCount={recaps.length}
       onSwitchRole={handleSwitchRole}
       title={isPublic ? undefined : undefined}
     >

@@ -66,6 +66,38 @@ export type BountyItem = {
   claimedBy?: string;
 };
 
+export type MeetingChatMessage = {
+  id: string;
+  sender: string;
+  role: 'tutor' | 'learner';
+  text: string;
+  time: string;
+};
+
+export type RecapActionItem = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
+export type SessionRecap = {
+  id: string;
+  sessionId: number;
+  date: string;
+  duration: string;
+  tutor: string;
+  tutorInitials: string;
+  skill: string;
+  summary: string;
+  keyConcepts: string[];
+  studyNotes: string;
+  openQuestions: string[];
+  actionItems: RecapActionItem[];
+  isDemo: true;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export const categories = ['All skills', 'Programming', 'Design', 'AI & ML', 'Business', 'Languages', 'Music'];
 
 export const skills: Skill[] = [
@@ -90,6 +122,7 @@ export const sessions: Session[] = [
   { id: 1, tutor: 'Maya Shah', initials: 'MS', skill: 'Figma product design', date: 'Wed, 18 Sep', time: '4:30 – 5:30 PM', mode: 'Campus', points: 30, status: 'Confirmed', location: 'Design Studio 2' },
   { id: 2, tutor: 'Ishaan Rao', initials: 'IR', skill: 'Python for ML', date: 'Thu, 19 Sep', time: '7:00 – 8:00 PM', mode: 'Online', points: 45, status: 'Pending', location: 'Meet link unlocks after confirmation' },
   { id: 3, tutor: 'Zoya Khan', initials: 'ZK', skill: 'Public speaking', date: 'Mon, 9 Sep', time: '5:00 – 6:00 PM', mode: 'Campus', points: 25, status: 'Completed', location: 'Student Commons' },
+  { id: 5, tutor: 'Aarav Mehta', initials: 'AM', skill: 'Data structures', date: 'Fri, 6 Sep', time: '6:00 – 7:00 PM', mode: 'Online', points: 40, status: 'Completed', location: 'Google Meet' },
 ];
 
 export const communities: { id: number; name: string; members: string; description: string; icon: string; accent: 'cream' | 'pink' | 'cola'; posts: number }[] = [
@@ -234,5 +267,83 @@ export const initialBounties: BountyItem[] = [
     urgency: 'standard',
     deadline: 'Fri 6:00 PM',
     status: 'open',
+  },
+];
+
+export const initialRecaps: SessionRecap[] = [
+  {
+    id: 'recap-session-3',
+    sessionId: 3,
+    date: 'Mon, 9 Sep',
+    duration: '60 min',
+    tutor: 'Zoya Khan',
+    tutorInitials: 'ZK',
+    skill: 'Public speaking',
+    summary: 'Rehearsed the opening hook and transition flow for a 5-minute capstone pitch. Focused on slowing down during key metrics, trimming filler phrases, and landing the closing ask clearly.',
+    keyConcepts: [
+      'Story-first opening hook (start with one concrete problem)',
+      'Rule of three for slide pacing and verbal signposts',
+      'Intentional 2-second pauses before numbers or punchlines',
+      'Strong closing ask tied back to the opening question',
+    ],
+    studyNotes: `## Opening Hook
+- Lead with a relatable scenario instead of agenda slides.
+- Keep the intro under 35 seconds so the audience leans in early.
+
+## Delivery & Pacing
+- Pause for 2 full beats after stating the problem.
+- Mark breathing cues right in the speaker notes.
+
+## Slide Transitions
+- Use one verbal bridge sentence before clicking to the next slide.
+- Aim for ~110–130 words per minute during the demo section.`,
+    openQuestions: [
+      'Should the live demo sit before or after the architecture slide?',
+      'How should I answer budget questions if time runs short?',
+    ],
+    actionItems: [
+      { id: 'act-3-1', text: 'Record a 5-minute run-through and flag filler words', done: true },
+      { id: 'act-3-2', text: 'Tighten slide 2 so it contains only one core metric', done: false },
+      { id: 'act-3-3', text: 'Draft two concise Q&A backup bullets', done: false },
+    ],
+    isDemo: true,
+    createdAt: '2026-09-09T13:05:00.000Z',
+    updatedAt: '2026-09-09T13:05:00.000Z',
+  },
+  {
+    id: 'recap-session-5',
+    sessionId: 5,
+    date: 'Fri, 6 Sep',
+    duration: '60 min',
+    tutor: 'Aarav Mehta',
+    tutorInitials: 'AM',
+    skill: 'Data structures',
+    summary: 'Walked through recursion trees and memoization patterns for dynamic programming problems. Practiced converting a top-down DFS solution into a clean bottom-up table with explicit base cases.',
+    keyConcepts: [
+      'Identifying overlapping subproblems and optimal substructure',
+      'State definition before writing transition equations',
+      'Top-down memoization vs bottom-up tabulation trade-offs',
+      'Space optimization using rolling 1D arrays',
+    ],
+    studyNotes: `## DP Problem Checklist
+1. Define \`dp[i]\` in plain English before coding.
+2. Write the recurrence relation on paper with a tiny example.
+3. Verify base cases (empty input, single element, zero capacity).
+
+## Complexity Takeaways
+- Check both time complexity and recursion stack depth.
+- Only compress a 2D table to 1D after the 2D version passes tests.`,
+    openQuestions: [
+      'When is iterative BFS cleaner than memoized DFS for graph DP?',
+      'How do I avoid off-by-one bounds when reversing the inner loop?',
+    ],
+    actionItems: [
+      { id: 'act-5-1', text: 'Re-solve Coin Change II using both top-down and bottom-up', done: true },
+      { id: 'act-5-2', text: 'Write out state transitions for House Robber II', done: true },
+      { id: 'act-5-3', text: 'Time one medium DP problem in 25 minutes before Friday', done: false },
+    ],
+    isDemo: true,
+    createdAt: '2026-09-06T14:10:00.000Z',
+    updatedAt: '2026-09-06T14:10:00.000Z',
   },
 ];
