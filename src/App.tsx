@@ -43,11 +43,29 @@ import {
 } from '@/services/recap';
 import {
   LEARNING_GOAL_OPTIONS,
+  type Attempt,
+  type ConfidenceLevel,
   type DemoAccount,
   type DemoRole,
   type LearningGoalType,
+  type QuizAnswer,
+  type QuizQuestionType,
   type SessionRecord,
 } from '@/lib/types';
+import {
+  discardInProgressAttempt,
+  getInProgressAttempt,
+  getLatestSubmittedAttempt,
+  getSessionTopics,
+  gradeQuizAttempt,
+  isQuizUnlocked,
+  listAttemptsForSession,
+  mockQuizService,
+  saveAttempt,
+  saveSessionTopics,
+  subscribeToQuizChanges,
+  suggestSessionTopics,
+} from '@/services/quiz';
 
 const navGroups = [
   { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'Favourite tutors', icon: Bookmark, path: '/favorites' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'My Notes', icon: NotebookPen, path: '/recaps' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
@@ -890,10 +908,13 @@ function SessionCard({
   const partnerInitials = isTutor ? session.learnerInitials : session.initials;
   const partnerRoleLabel = isTutor ? 'Learner' : 'Tutor';
   const showTutorActions = Boolean(onRespond && session.status === 'Pending' && isTutor);
-  const showRecapButton = Boolean(session.status === 'Completed' && recapId && onViewRecap);
+  const quizUnlock = session.status === 'Completed' ? isQuizUnlocked(session) : { unlocked: false };
+  const quizInProgress = session.status === 'Completed' ? getInProgressAttempt(session.id) : null;
+  const quizSubmitted = session.status === 'Completed' ? getLatestSubmittedAttempt(session.id) : null;
+  const showCompletedBar = session.status === 'Completed';
 
   return (
-    <Card className={`session-card ${showPendingDetails || showRecapButton ? 'session-card-expanded' : ''}`}>
+    <Card className={`session-card ${showPendingDetails || showCompletedBar ? 'session-card-expanded' : ''}`}>
       <div className="session-card-main">
         <div className="date-block">
           <strong>{session.date.split(',')[0]}</strong>
@@ -928,12 +949,44 @@ function SessionCard({
           <ChevronRight size={18} />
         </button>
       </div>
-      {showRecapButton && (
+      {showCompletedBar && (
         <div className="session-recap-bar">
-          <span className="session-recap-hint"><NotebookPen size={13} /> Demo summary & study notes saved</span>
-          <Button variant="soft" size="sm" onClick={() => onViewRecap?.(recapId!)}>
-            View recap <ArrowRight size={13} />
-          </Button>
+          <span className="session-recap-hint">
+            <NotebookPen size={13} />
+            {quizSubmitted?.result
+              ? `Quiz score: ${quizSubmitted.result.scorePercentage}% (${quizSubmitted.result.understandingLevel})`
+              : quizInProgress
+                ? `Quiz in progress · Q${quizInProgress.currentIndex + 1}/${quizInProgress.questions.length}`
+                : !quizUnlock.unlocked
+                  ? quizUnlock.reason
+                  : 'Demo summary & post-session quiz available'}
+          </span>
+          <div className="session-completed-actions">
+            {recapId && onViewRecap && (
+              <Button variant="outline" size="sm" onClick={() => onViewRecap(recapId)}>
+                View recap
+              </Button>
+            )}
+            <Button
+              variant={quizUnlock.unlocked ? 'soft' : 'ghost'}
+              size="sm"
+              disabled={!quizUnlock.unlocked}
+              onClick={() => go(`/sessions/${session.id}/quiz`)}
+            >
+              <BrainCircuit size={13} />
+              {!quizUnlock.unlocked
+                ? 'Quiz locked'
+                : isTutor
+                  ? quizSubmitted
+                    ? 'View Quiz Results'
+                    : 'Set Quiz Topics'
+                  : quizInProgress
+                    ? 'Resume Quiz'
+                    : quizSubmitted
+                      ? 'Quiz Results'
+                      : 'Take Quiz'}
+            </Button>
+          </div>
         </div>
       )}
       {showPendingDetails && (
@@ -1467,6 +1520,10 @@ function SessionDetails({
   const partnerStudent = students.find((student) => student.id === (isTutor ? session.learnerId : session.tutorId));
   const badgeTone = session.status === 'Confirmed' ? 'pink' : session.status === 'Completed' ? 'white' : 'cream';
   const existingRecap = getRecapBySessionId(session.id);
+  const quizUnlock = isQuizUnlocked(session);
+  const inProgressQuiz = getInProgressAttempt(session.id);
+  const latestQuiz = getLatestSubmittedAttempt(session.id);
+  const savedQuizTopics = getSessionTopics(session.id);
 
   const handleRespond = (action: 'accept' | 'decline') => {
     setError('');
@@ -1578,6 +1635,89 @@ function SessionDetails({
             <div className="agenda-note"><Target size={15} /> Focused on: <strong>{session.topic}</strong> ({session.learningGoal}).</div>
             <p className="settings-help"><Info size={14} /> Interactive shared checklist and starter templates will arrive in the next step.</p>
           </Card>
+
+          {session.status === 'Completed' && (
+            <Card className="quiz-entry-card">
+              <div className="card-heading">
+                <div>
+                  <span className="card-eyebrow">{isTutor ? 'Teacher quiz insights' : 'Post-session quiz'}</span>
+                  <h3>
+                    {isTutor
+                      ? latestQuiz?.result
+                        ? `${session.learnerName} scored ${latestQuiz.result.scorePercentage}%`
+                        : 'Check learner understanding'
+                      : latestQuiz?.result
+                        ? `Latest score: ${latestQuiz.result.scorePercentage}%`
+                        : inProgressQuiz
+                          ? 'Resume your unfinished quiz'
+                          : 'Take Quiz'}
+                  </h3>
+                </div>
+                <Badge tone={!quizUnlock.unlocked ? 'white' : latestQuiz?.result?.understandingLevel === 'Nailed It' ? 'cream' : 'pink'}>
+                  {!quizUnlock.unlocked
+                    ? 'Locked'
+                    : latestQuiz?.result
+                      ? latestQuiz.result.understandingLevel
+                      : inProgressQuiz
+                        ? 'In progress'
+                        : '8 questions'}
+                </Badge>
+              </div>
+              {!quizUnlock.unlocked ? (
+                <p className="quiz-entry-copy">{quizUnlock.reason}</p>
+              ) : isTutor ? (
+                latestQuiz?.result ? (
+                  <div className="quiz-teacher-preview">
+                    <p className="quiz-entry-copy">
+                      Weak topics to revisit:{' '}
+                      <strong>
+                        {latestQuiz.result.weakTopics.length > 0
+                          ? latestQuiz.result.weakTopics.join(', ')
+                          : 'None flagged — strong across all topics!'}
+                      </strong>
+                    </p>
+                    <p className="quiz-entry-copy">
+                      Misconceptions (wrong + Sure):{' '}
+                      <strong>{latestQuiz.result.misconceptions.length}</strong>
+                    </p>
+                  </div>
+                ) : (
+                  <p className="quiz-entry-copy">
+                    {savedQuizTopics.length > 0
+                      ? `${savedQuizTopics.length} topics saved. Waiting for ${session.learnerName} to take the quiz.`
+                      : `List the topics covered in this session so ${session.learnerName} gets an 8-question understanding check.`}
+                  </p>
+                )
+              ) : (
+                <p className="quiz-entry-copy">
+                  4 concept MCQs, 2 scenarios, 1 True/False with reason, and 1 explain-in-your-own-words question. Results are shared with {session.tutor}.
+                </p>
+              )}
+              <div className="quiz-entry-actions">
+                <Button
+                  size="sm"
+                  disabled={!quizUnlock.unlocked}
+                  onClick={() => go(`/sessions/${session.id}/quiz`)}
+                >
+                  <BrainCircuit size={14} />
+                  {!quizUnlock.unlocked
+                    ? 'Unlocks after final part'
+                    : isTutor
+                      ? latestQuiz
+                        ? 'View full report'
+                        : 'Set covered topics'
+                      : inProgressQuiz
+                        ? 'Resume Quiz'
+                        : latestQuiz
+                          ? 'View Results'
+                          : 'Take Quiz'}
+                </Button>
+                {savedQuizTopics.length > 0 && (
+                  <span className="quiz-topic-count">{savedQuizTopics.length} topics listed</span>
+                )}
+              </div>
+            </Card>
+          )}
         </div>
         <div className="detail-right">
           <Card className="person-detail">
@@ -1609,6 +1749,723 @@ function SessionDetails({
         </div>
       </div>
     </>
+  );
+}
+
+function QuizPage({
+  sessionId,
+  account,
+  onNotify,
+}: {
+  sessionId: string;
+  account: DemoAccount;
+  onNotify: (message: string) => void;
+}) {
+  const parsedId = Number(sessionId);
+  const session = Number.isFinite(parsedId) ? getSessionById(parsedId) : null;
+  const [, setQuizVersion] = useState(0);
+  const [topicInput, setTopicInput] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isGrading, setIsGrading] = useState(false);
+  const [viewMode, setViewMode] = useState<'setup' | 'taking' | 'results'>('setup');
+  const [activeAttempt, setActiveAttempt] = useState<Attempt | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    return subscribeToQuizChanges(() => setQuizVersion((v) => v + 1));
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    const inProgress = getInProgressAttempt(session.id);
+    const latest = getLatestSubmittedAttempt(session.id);
+    if (account.id === session.tutorId) {
+      setActiveAttempt(latest);
+      setViewMode(latest ? 'results' : 'setup');
+    } else if (inProgress) {
+      setActiveAttempt(inProgress);
+      setViewMode('taking');
+    } else if (latest) {
+      setActiveAttempt(latest);
+      setViewMode('results');
+    } else {
+      setActiveAttempt(null);
+      setViewMode('setup');
+    }
+  }, [session?.id, account.id]);
+
+  if (!session) {
+    return (
+      <>
+        <button className="back-inline" onClick={() => go('/sessions')}><ArrowLeft size={15} /> Back to sessions</button>
+        <EmptyState
+          icon={<BrainCircuit size={24} />}
+          title="Quiz session not found"
+          description="We could not find a session matching that ID."
+          action={<Button onClick={() => go('/sessions')}>Back to my sessions</Button>}
+        />
+      </>
+    );
+  }
+
+  const isTutor = session.tutorId === account.id;
+  const unlock = isQuizUnlocked(session);
+  const topics = getSessionTopics(session.id);
+  const suggestions = suggestSessionTopics(session).filter((item) => !topics.includes(item));
+  const allAttempts = listAttemptsForSession(session.id);
+  const latestSubmitted = getLatestSubmittedAttempt(session.id);
+  const inProgressAttempt = getInProgressAttempt(session.id);
+
+  const handleAddTopic = (raw?: string) => {
+    const value = (raw ?? topicInput).trim();
+    if (!value) return;
+    saveSessionTopics(session.id, [...topics, value]);
+    if (!raw) setTopicInput('');
+    setErrorMsg('');
+  };
+
+  const handleRemoveTopic = (topic: string) => {
+    saveSessionTopics(
+      session.id,
+      topics.filter((item) => item !== topic)
+    );
+  };
+
+  const startNewQuiz = async (targetTopics: string[], isRetryWeak = false) => {
+    const finalTopics = targetTopics.length > 0 ? targetTopics : [session.topic || session.skill];
+    if (topics.length === 0) {
+      saveSessionTopics(session.id, finalTopics);
+    }
+    setErrorMsg('');
+    setIsGenerating(true);
+    try {
+      const attemptNumber = allAttempts.length + 1;
+      const questions = await mockQuizService.generateQuiz({
+        session,
+        topics: finalTopics,
+        variant: attemptNumber - 1,
+        focusWeakTopics: isRetryWeak,
+      });
+      const newAttempt: Attempt = {
+        id: `quiz-${session.id}-${Date.now()}`,
+        sessionId: session.id,
+        learnerId: account.id,
+        learnerName: account.name,
+        tutorId: session.tutorId,
+        topics: finalTopics,
+        questions,
+        answers: {},
+        currentIndex: 0,
+        status: 'in-progress',
+        attemptNumber,
+        isRetryWeakTopics: isRetryWeak,
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      discardInProgressAttempt(session.id);
+      saveAttempt(newAttempt);
+      setActiveAttempt(newAttempt);
+      setViewMode('taking');
+    } catch {
+      setErrorMsg('Could not generate quiz questions. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const updateCurrentAnswer = (questionId: string, patch: Partial<QuizAnswer>) => {
+    if (!activeAttempt || activeAttempt.status !== 'in-progress') return;
+    const prev = activeAttempt.answers[questionId] || {
+      questionId,
+      selectedAnswer: '',
+    };
+    const updated: Attempt = {
+      ...activeAttempt,
+      answers: {
+        ...activeAttempt.answers,
+        [questionId]: { ...prev, ...patch },
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    setActiveAttempt(updated);
+    saveAttempt(updated);
+  };
+
+  const moveQuestion = (nextIndex: number) => {
+    if (!activeAttempt) return;
+    const bounded = Math.min(Math.max(0, nextIndex), activeAttempt.questions.length - 1);
+    const updated: Attempt = {
+      ...activeAttempt,
+      currentIndex: bounded,
+      updatedAt: new Date().toISOString(),
+    };
+    setActiveAttempt(updated);
+    saveAttempt(updated);
+  };
+
+  const handleSubmitQuiz = async () => {
+    if (!activeAttempt) return;
+    setErrorMsg('');
+    setIsGrading(true);
+    try {
+      const result = await gradeQuizAttempt(activeAttempt, session.tutor, mockQuizService);
+      const submitted: Attempt = {
+        ...activeAttempt,
+        status: 'submitted',
+        submittedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        result,
+      };
+      saveAttempt(submitted);
+      setActiveAttempt(submitted);
+      setViewMode('results');
+      onNotify(`Quiz graded: ${result.scorePercentage}% (${result.understandingLevel}).`);
+    } catch {
+      setErrorMsg('Could not grade quiz. Please try again.');
+    } finally {
+      setIsGrading(false);
+    }
+  };
+
+  const questionTypeLabel = (type: QuizQuestionType) => {
+    if (type === 'mcq-concept') return 'Multiple choice · Concept';
+    if (type === 'scenario') return 'Scenario · Application';
+    if (type === 'true-false-reason') return 'True / False + Reason';
+    return 'Explain in your own words';
+  };
+
+  const currentQuestion =
+    viewMode === 'taking' && activeAttempt
+      ? activeAttempt.questions[activeAttempt.currentIndex]
+      : null;
+  const currentAnswer = currentQuestion && activeAttempt
+    ? activeAttempt.answers[currentQuestion.id] || { questionId: currentQuestion.id, selectedAnswer: '' }
+    : null;
+  const canProceedFromCurrent = Boolean(
+    currentQuestion &&
+      currentAnswer &&
+      currentAnswer.selectedAnswer.trim().length > 0 &&
+      currentAnswer.confidence
+  );
+  const answeredCount = activeAttempt
+    ? activeAttempt.questions.filter((q) => {
+        const ans = activeAttempt.answers[q.id];
+        return Boolean(ans && ans.selectedAnswer.trim().length > 0 && ans.confidence);
+      }).length
+    : 0;
+
+  return (
+    <div className="quiz-shell">
+      <button className="back-inline" onClick={() => go(`/sessions/${session.id}`)}>
+        <ArrowLeft size={15} /> Back to session
+      </button>
+
+      <div className="detail-head quiz-detail-head">
+        <div>
+          <div className="recap-head-badges">
+            <Badge tone="cream">Post-Session Quiz</Badge>
+            <Badge tone="pink">{session.skill}</Badge>
+            {isTutor && <Badge tone="cola">Teacher View</Badge>}
+          </div>
+          <h1>{isTutor ? `${session.learnerName}’s Quiz Check` : `${session.skill} Quiz`}</h1>
+          <p>{session.date} · with {isTutor ? session.learnerName : session.tutor} · Demo AI service (no API key)</p>
+        </div>
+        {!isTutor && viewMode === 'results' && latestSubmitted && (
+          <div className="detail-head-actions">
+            <Button variant="outline" size="sm" onClick={() => setViewMode('setup')}>
+              Topics & setup
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                const weak = latestSubmitted.result?.weakTopics || [];
+                void startNewQuiz(weak.length > 0 ? weak : topics, weak.length > 0);
+              }}
+            >
+              <RotateCcw size={14} /> Retry weak topics
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {!unlock.unlocked ? (
+        <EmptyState
+          icon={<Lock size={26} />}
+          title="Quiz locked"
+          description={unlock.reason || 'Complete the final part of this session to unlock the quiz.'}
+          action={<Button onClick={() => go(`/sessions/${session.id}`)}>Back to session</Button>}
+        />
+      ) : isGenerating || isGrading ? (
+        <Card className="recap-loading-card" aria-live="polite">
+          <div className="recap-spinner" aria-hidden="true" />
+          <Badge tone="cream">{isGrading ? 'Grading rubric' : 'Generating quiz'}</Badge>
+          <h2>{isGrading ? 'Scoring your answers...' : 'Building 8 tailored questions...'}</h2>
+          <p>
+            {isGrading
+              ? 'Checking concept accuracy, confidence calibration, and misconception flags.'
+              : 'Creating 4 concept MCQs, 2 scenario questions, 1 True/False with reason, and 1 written explanation.'}
+          </p>
+        </Card>
+      ) : isTutor ? (
+        <div className="quiz-teacher-layout">
+          <Card className="quiz-topics-card">
+            <span className="card-eyebrow">Step 1 · Session topics</span>
+            <h3>Topics covered in this session</h3>
+            <p className="quiz-muted-copy">
+              List the exact topics you taught. The learner&rsquo;s 8-question quiz will be generated strictly from these topics.
+            </p>
+            <form
+              className="quiz-topic-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleAddTopic();
+              }}
+            >
+              <input
+                className="field"
+                value={topicInput}
+                onChange={(event) => setTopicInput(event.target.value)}
+                placeholder="Add a topic covered (e.g. Auto layout constraints)"
+              />
+              <Button type="submit" size="sm"><Plus size={14} /> Add</Button>
+            </form>
+            <div className="quiz-topic-chips">
+              {topics.map((topic) => (
+                <span key={topic} className="quiz-topic-chip">
+                  <span>{topic}</span>
+                  <button type="button" aria-label={`Remove ${topic}`} onClick={() => handleRemoveTopic(topic)}>
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+              {topics.length === 0 && <span className="quiz-empty-inline">No topics added yet.</span>}
+            </div>
+            {suggestions.length > 0 && (
+              <div className="quiz-suggestions">
+                <span>Quick add:</span>
+                {suggestions.map((item) => (
+                  <button key={item} type="button" onClick={() => handleAddTopic(item)}>
+                    + {item}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="quiz-teacher-report-card">
+            <span className="card-eyebrow">Learner results</span>
+            {latestSubmitted?.result ? (
+              <>
+                <div className="quiz-score-banner">
+                  <div>
+                    <strong>{latestSubmitted.result.scorePercentage}%</strong>
+                    <span>{latestSubmitted.result.earnedPoints} / {latestSubmitted.result.totalQuestions} points</span>
+                  </div>
+                  <Badge
+                    tone={
+                      latestSubmitted.result.understandingLevel === 'Nailed It'
+                        ? 'cream'
+                        : latestSubmitted.result.understandingLevel === 'Getting There'
+                          ? 'pink'
+                          : 'cola'
+                    }
+                  >
+                    {latestSubmitted.result.understandingLevel}
+                  </Badge>
+                </div>
+
+                <div className="quiz-teacher-block">
+                  <strong>Weak topics to revisit</strong>
+                  {latestSubmitted.result.weakTopics.length > 0 ? (
+                    <div className="quiz-chip-list">
+                      {latestSubmitted.result.weakTopics.map((topic) => (
+                        <Badge key={topic} tone="cola">{topic}</Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="quiz-muted-copy">Great news — no weak topics flagged.</p>
+                  )}
+                </div>
+
+                <div className="quiz-teacher-block">
+                  <strong>Misconceptions ({latestSubmitted.result.misconceptions.length})</strong>
+                  {latestSubmitted.result.misconceptions.length > 0 ? (
+                    <div className="quiz-misconception-list">
+                      {latestSubmitted.result.misconceptions.map((item) => (
+                        <div key={item.questionId} className="quiz-misconception-item">
+                          <span className="quiz-misconception-tag">Wrong · Marked Sure</span>
+                          <strong>{item.topic}</strong>
+                          <p>{item.prompt}</p>
+                          <small>Learner answered: &ldquo;{item.learnerAnswer}&rdquo;</small>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="quiz-muted-copy">No high-confidence misconceptions detected.</p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <EmptyState
+                icon={<BrainCircuit size={22} />}
+                title="Waiting for learner attempt"
+                description={`Once ${session.learnerName} submits the quiz, their score, weak topics, and misconceptions will appear here.`}
+              />
+            )}
+          </Card>
+        </div>
+      ) : viewMode === 'setup' ? (
+        <div className="quiz-setup-layout">
+          <Card className="quiz-topics-card">
+            <span className="card-eyebrow">Topics covered</span>
+            <h3>Confirm what you covered with {session.tutor}</h3>
+            <p className="quiz-muted-copy">
+              {topics.length > 0
+                ? 'Your teacher (or you) listed these topics. Add any missing topic before generating your 8 questions.'
+                : 'Your teacher has not listed topics yet — add what you covered so questions match your session.'}
+            </p>
+            <form
+              className="quiz-topic-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleAddTopic();
+              }}
+            >
+              <input
+                className="field"
+                value={topicInput}
+                onChange={(event) => setTopicInput(event.target.value)}
+                placeholder="e.g. Recursion trees, memoization..."
+              />
+              <Button type="submit" size="sm"><Plus size={14} /> Add</Button>
+            </form>
+            <div className="quiz-topic-chips">
+              {topics.map((topic) => (
+                <span key={topic} className="quiz-topic-chip">
+                  <span>{topic}</span>
+                  <button type="button" aria-label={`Remove ${topic}`} onClick={() => handleRemoveTopic(topic)}>
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+              {topics.length === 0 && <span className="quiz-empty-inline">Add at least one topic (or pick a suggestion below).</span>}
+            </div>
+            {suggestions.length > 0 && (
+              <div className="quiz-suggestions">
+                <span>Suggestions:</span>
+                {suggestions.map((item) => (
+                  <button key={item} type="button" onClick={() => handleAddTopic(item)}>
+                    + {item}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="quiz-start-card">
+            <span className="card-eyebrow">Quiz blueprint</span>
+            <h3>8 questions, one at a time</h3>
+            <ul className="quiz-blueprint-list">
+              <li><strong>4</strong> Multiple choice (concept)</li>
+              <li><strong>2</strong> Scenario-based (application)</li>
+              <li><strong>1</strong> True / False with your reason</li>
+              <li><strong>1</strong> Explain it in your own words</li>
+            </ul>
+            <div className="quiz-share-notice">
+              <Info size={15} />
+              <span>Your results, weak topics, and confidence-flagged misconceptions are shared with <strong>{session.tutor}</strong> so they know what to revisit.</span>
+            </div>
+            {errorMsg && <p className="form-error" role="alert">{errorMsg}</p>}
+            <div className="quiz-start-actions">
+              {inProgressAttempt && (
+                <Button
+                  variant="soft"
+                  onClick={() => {
+                    setActiveAttempt(inProgressAttempt);
+                    setViewMode('taking');
+                  }}
+                >
+                  Resume Quiz (Q{inProgressAttempt.currentIndex + 1}/8)
+                </Button>
+              )}
+              <Button
+                onClick={() => void startNewQuiz(topics.length > 0 ? topics : suggestions.slice(0, 2))}
+              >
+                {inProgressAttempt ? 'Start Fresh Quiz' : 'Start Quiz'} <ArrowRight size={15} />
+              </Button>
+              {latestSubmitted && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setActiveAttempt(latestSubmitted);
+                    setViewMode('results');
+                  }}
+                >
+                  View latest score ({latestSubmitted.result?.scorePercentage}%)
+                </Button>
+              )}
+            </div>
+          </Card>
+        </div>
+      ) : viewMode === 'taking' && activeAttempt && currentQuestion && currentAnswer ? (
+        <Card className="quiz-runner-card">
+          <div className="quiz-progress-head">
+            <span>Question <strong>{activeAttempt.currentIndex + 1}</strong> of {activeAttempt.questions.length}</span>
+            <span>{answeredCount} answered · {activeAttempt.isRetryWeakTopics ? 'Retry weak topics' : 'Full check'}</span>
+          </div>
+          <ProgressBar
+            value={Math.round(((activeAttempt.currentIndex + 1) / activeAttempt.questions.length) * 100)}
+            tone="cola"
+          />
+
+          <div className="quiz-question-meta">
+            <Badge tone="pink">{questionTypeLabel(currentQuestion.type)}</Badge>
+            <Badge tone="cream">{currentQuestion.topic}</Badge>
+          </div>
+
+          {currentQuestion.scenario && (
+            <div className="quiz-scenario-box">
+              <span className="card-eyebrow">Scenario</span>
+              <p>{currentQuestion.scenario}</p>
+            </div>
+          )}
+
+          <h2 className="quiz-question-prompt">{currentQuestion.prompt}</h2>
+
+          {(currentQuestion.type === 'mcq-concept' || currentQuestion.type === 'scenario') && (
+            <div className="quiz-options-grid">
+              {(currentQuestion.options || []).map((option) => {
+                const selected = currentAnswer.selectedAnswer === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`quiz-option-btn ${selected ? 'selected' : ''}`}
+                    onClick={() => updateCurrentAnswer(currentQuestion.id, { selectedAnswer: option })}
+                  >
+                    <span className="quiz-option-dot">{selected && <Check size={12} />}</span>
+                    <span>{option}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {currentQuestion.type === 'true-false-reason' && (
+            <div className="quiz-tf-wrap">
+              <div className="quiz-tf-buttons">
+                {(['True', 'False'] as const).map((choice) => {
+                  const selected = currentAnswer.selectedAnswer === choice;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      aria-pressed={selected}
+                      className={`quiz-option-btn tf ${selected ? 'selected' : ''}`}
+                      onClick={() => updateCurrentAnswer(currentQuestion.id, { selectedAnswer: choice })}
+                    >
+                      <span className="quiz-option-dot">{selected && <Check size={12} />}</span>
+                      <strong>{choice}</strong>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="field-label" htmlFor="tf-reason">
+                Why? <span>Give a short reason</span>
+              </label>
+              <textarea
+                id="tf-reason"
+                className="field textarea"
+                value={currentAnswer.reason || ''}
+                onChange={(event) => updateCurrentAnswer(currentQuestion.id, { reason: event.target.value })}
+                placeholder="Explain briefly why you picked True or False..."
+              />
+            </div>
+          )}
+
+          {currentQuestion.type === 'open-ended' && (
+            <div className="quiz-open-wrap">
+              <label className="field-label" htmlFor="open-answer">
+                Your explanation <span>Graded by mock keyword rubric</span>
+              </label>
+              <textarea
+                id="open-answer"
+                className="field textarea quiz-open-input"
+                value={currentAnswer.selectedAnswer}
+                onChange={(event) => updateCurrentAnswer(currentQuestion.id, { selectedAnswer: event.target.value })}
+                placeholder="Explain the idea in plain language, when you use it, and one mistake to avoid..."
+              />
+            </div>
+          )}
+
+          {currentAnswer.selectedAnswer.trim().length > 0 && (
+            <div className="quiz-confidence-block">
+              <span className="card-eyebrow">How confident are you?</span>
+              <div className="quiz-confidence-pills" role="group" aria-label="Confidence level">
+                {(['Sure', 'Unsure', 'Guessed'] as ConfidenceLevel[]).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={currentAnswer.confidence === level}
+                    className={`quiz-conf-btn conf-${level.toLowerCase()} ${currentAnswer.confidence === level ? 'selected' : ''}`}
+                    onClick={() => updateCurrentAnswer(currentQuestion.id, { confidence: level })}
+                  >
+                    {level}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="quiz-runner-notice">
+            <Lock size={13} />
+            <span>Answers and explanations stay hidden until you submit the quiz. Progress saves automatically.</span>
+          </div>
+
+          {errorMsg && <p className="form-error" role="alert">{errorMsg}</p>}
+
+          <div className="quiz-runner-foot">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={activeAttempt.currentIndex === 0}
+              onClick={() => moveQuestion(activeAttempt.currentIndex - 1)}
+            >
+              <ArrowLeft size={14} /> Previous
+            </Button>
+
+            {activeAttempt.currentIndex < activeAttempt.questions.length - 1 ? (
+              <Button
+                size="sm"
+                disabled={!canProceedFromCurrent}
+                onClick={() => moveQuestion(activeAttempt.currentIndex + 1)}
+              >
+                Next question <ArrowRight size={14} />
+              </Button>
+            ) : (
+              <Button
+                disabled={!canProceedFromCurrent}
+                onClick={() => void handleSubmitQuiz()}
+              >
+                Submit Quiz <Check size={15} />
+              </Button>
+            )}
+          </div>
+        </Card>
+      ) : activeAttempt?.result ? (
+        <div className="quiz-results-layout">
+          <Card className="quiz-result-hero">
+            <div className="quiz-result-score-wrap">
+              <span className="card-eyebrow">Overall score</span>
+              <div className="quiz-result-score-line">
+                <strong>{activeAttempt.result.scorePercentage}%</strong>
+                <Badge
+                  tone={
+                    activeAttempt.result.understandingLevel === 'Nailed It'
+                      ? 'cream'
+                      : activeAttempt.result.understandingLevel === 'Getting There'
+                        ? 'pink'
+                        : 'cola'
+                  }
+                >
+                  {activeAttempt.result.understandingLevel}
+                </Badge>
+              </div>
+              <span className="quiz-result-sub">
+                {activeAttempt.result.earnedPoints} / {activeAttempt.result.totalQuestions} points earned
+              </span>
+            </div>
+            <div className="quiz-result-hero-actions">
+              <div className="quiz-share-notice compact">
+                <Info size={14} />
+                <span>Shared with <strong>{activeAttempt.result.teacherName}</strong> so they know what to revisit.</span>
+              </div>
+              <Button
+                onClick={() => {
+                  const weak = activeAttempt.result?.weakTopics || [];
+                  void startNewQuiz(weak.length > 0 ? weak : activeAttempt.topics, weak.length > 0);
+                }}
+              >
+                <RotateCcw size={14} /> Retry weak topics
+              </Button>
+            </div>
+          </Card>
+
+          {activeAttempt.result.misconceptions.length > 0 && (
+            <div className="quiz-misconception-banner" role="alert">
+              <Flag size={16} />
+              <span>
+                <strong>{activeAttempt.result.misconceptions.length} misconception{activeAttempt.result.misconceptions.length === 1 ? '' : 's'} flagged:</strong>{' '}
+                You marked &ldquo;Sure&rdquo; on {activeAttempt.result.misconceptions.length === 1 ? 'an answer that was' : 'answers that were'} incorrect — great spots to revisit first.
+              </span>
+            </div>
+          )}
+
+          <Card className="quiz-breakdown-card">
+            <span className="card-eyebrow">Topic-wise breakdown</span>
+            <div className="quiz-breakdown-grid">
+              {activeAttempt.result.topicBreakdown.map((item) => (
+                <div key={item.topic} className={`quiz-topic-stat ${item.status}`}>
+                  <div className="quiz-topic-stat-head">
+                    <strong>{item.topic}</strong>
+                    <Badge tone={item.status === 'strong' ? 'cream' : 'cola'}>
+                      {item.status === 'strong' ? 'Strong' : 'Weak'} · {item.percentage}%
+                    </Badge>
+                  </div>
+                  <ProgressBar value={item.percentage} tone={item.status === 'strong' ? 'cream' : 'cola'} />
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <div className="quiz-review-list">
+            <SectionHeading title="Question review" />
+            {activeAttempt.result.questionResults.map((item, index) => (
+              <Card
+                key={item.questionId}
+                className={`quiz-review-card ${item.isMisconception ? 'misconception' : item.isCorrect ? 'correct' : 'wrong'}`}
+              >
+                <div className="quiz-review-head">
+                  <div className="quiz-review-badges">
+                    <span className="quiz-q-num">Q{index + 1}</span>
+                    <Badge tone="pink">{item.topic}</Badge>
+                    <Badge tone="white">Confidence: {item.confidence}</Badge>
+                    {item.isMisconception && (
+                      <span className="quiz-misconception-tag">Misconception · Wrong + Sure</span>
+                    )}
+                  </div>
+                  <Badge tone={item.isCorrect ? 'cream' : 'cola'}>
+                    {item.isCorrect ? `Correct (${item.score})` : `Needs review (${item.score})`}
+                  </Badge>
+                </div>
+
+                {item.scenario && <p className="quiz-review-scenario">{item.scenario}</p>}
+                <h3>{item.prompt}</h3>
+
+                <div className="quiz-review-answers">
+                  <div>
+                    <span className="card-eyebrow">Your answer</span>
+                    <p>{item.learnerAnswer}</p>
+                    {item.learnerReason && <small>Reason: {item.learnerReason}</small>}
+                  </div>
+                  <div>
+                    <span className="card-eyebrow">Correct answer</span>
+                    <p>{item.correctAnswer}</p>
+                  </div>
+                </div>
+
+                <div className="quiz-review-explain">
+                  <strong>{item.feedback}</strong>
+                  <span>{item.explanation}</span>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -2890,6 +3747,13 @@ function App() {
       />
     )
     : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} recaps={recaps} />
+    : path.startsWith('/sessions/') && path.endsWith('/quiz') ? (
+      <QuizPage
+        sessionId={path.split('/')[2]}
+        account={account}
+        onNotify={(msg) => showToast(msg)}
+      />
+    )
     : path.startsWith('/sessions/') && path.endsWith('/room') ? (
       <MeetingRoom
         sessionId={path.split('/')[2]}

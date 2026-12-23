@@ -50,7 +50,112 @@ export type SessionRecord = {
   topic: string;
   goalDescription?: string;
   bookingNote?: string;
+  partNumber?: number;
+  totalParts?: number;
   createdAt: string;
+};
+
+export type QuizQuestionType =
+  | 'mcq-concept'
+  | 'scenario'
+  | 'true-false-reason'
+  | 'open-ended';
+
+export type ConfidenceLevel = 'Sure' | 'Unsure' | 'Guessed';
+
+export type UnderstandingLevel =
+  | 'Needs Revision'
+  | 'Getting There'
+  | 'Nailed It';
+
+export type Question = {
+  id: string;
+  type: QuizQuestionType;
+  topic: string;
+  prompt: string;
+  scenario?: string;
+  options?: string[];
+  correctAnswer: string;
+  expectedKeywords?: string[];
+  explanation: string;
+};
+
+export type QuizAnswer = {
+  questionId: string;
+  selectedAnswer: string;
+  reason?: string;
+  confidence?: ConfidenceLevel;
+};
+
+export type GradedQuestionResult = {
+  questionId: string;
+  topic: string;
+  type: QuizQuestionType;
+  prompt: string;
+  scenario?: string;
+  learnerAnswer: string;
+  learnerReason?: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  score: number;
+  confidence: ConfidenceLevel;
+  isMisconception: boolean;
+  explanation: string;
+  feedback: string;
+};
+
+export type TopicBreakdown = {
+  topic: string;
+  earned: number;
+  total: number;
+  percentage: number;
+  status: 'strong' | 'weak';
+};
+
+export type Result = {
+  scorePercentage: number;
+  earnedPoints: number;
+  totalQuestions: number;
+  understandingLevel: UnderstandingLevel;
+  topicBreakdown: TopicBreakdown[];
+  weakTopics: string[];
+  misconceptions: GradedQuestionResult[];
+  questionResults: GradedQuestionResult[];
+  sharedWithTeacher: true;
+  teacherName: string;
+  gradedAt: string;
+};
+
+export type Attempt = {
+  id: string;
+  sessionId: number;
+  learnerId: number;
+  learnerName: string;
+  tutorId: number;
+  topics: string[];
+  questions: Question[];
+  answers: Record<string, QuizAnswer>;
+  currentIndex: number;
+  status: 'in-progress' | 'submitted';
+  attemptNumber: number;
+  isRetryWeakTopics: boolean;
+  startedAt: string;
+  updatedAt: string;
+  submittedAt?: string;
+  result?: Result;
+};
+
+export type QuizService = {
+  generateQuiz: (input: {
+    session: SessionRecord;
+    topics: string[];
+    variant?: number;
+    focusWeakTopics?: boolean;
+  }) => Promise<Question[]>;
+  gradeAnswer: (
+    question: Question,
+    answer: QuizAnswer
+  ) => Promise<{ isCorrect: boolean; score: number; feedback: string }>;
 };
 
 export type CreateSessionInput = {

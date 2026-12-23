@@ -255,6 +255,14 @@ function normalizeSession(raw: unknown): SessionRecord | null {
       typeof item.bookingNote === 'string' && item.bookingNote.trim()
         ? item.bookingNote.trim()
         : undefined,
+    partNumber:
+      typeof item.partNumber === 'number' && Number.isFinite(item.partNumber) && item.partNumber >= 1
+        ? Math.round(item.partNumber)
+        : undefined,
+    totalParts:
+      typeof item.totalParts === 'number' && Number.isFinite(item.totalParts) && item.totalParts >= 1
+        ? Math.round(item.totalParts)
+        : undefined,
     createdAt:
       typeof item.createdAt === 'string' && item.createdAt.trim()
         ? item.createdAt
