@@ -14,7 +14,6 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from '@/lib/types';
-import { supabase } from '@/lib/supabase';
 
 /**
  * IMPORTANT (Prototype Notice):
@@ -264,6 +263,18 @@ function normalizeSession(raw: unknown): SessionRecord | null {
       typeof item.totalParts === 'number' && Number.isFinite(item.totalParts) && item.totalParts >= 1
         ? Math.round(item.totalParts)
         : undefined,
+    slotKey: typeof item.slotKey === 'string' && item.slotKey.trim() ? item.slotKey.trim() : undefined,
+    isImmediate: item.isImmediate === true ? true : undefined,
+    meetRequested: item.meetRequested === true ? true : undefined,
+    meetUrl: typeof item.meetUrl === 'string' && item.meetUrl.trim() ? item.meetUrl.trim() : undefined,
+    meetStatus:
+      item.meetStatus === 'not_connected' ||
+      item.meetStatus === 'not_requested' ||
+      item.meetStatus === 'ready' ||
+      item.meetStatus === 'failed'
+        ? item.meetStatus
+        : undefined,
+    meetError: typeof item.meetError === 'string' && item.meetError.trim() ? item.meetError.trim() : undefined,
     createdAt:
       typeof item.createdAt === 'string' && item.createdAt.trim()
         ? item.createdAt
@@ -272,40 +283,6 @@ function normalizeSession(raw: unknown): SessionRecord | null {
 }
 
 export function loadSessionsFromStore(): SessionRecord[] {
-  // Try Supabase first, fallback to localStorage
-  try {
-    const { data, error } = await supabase
-      .from('sessions')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (!error && data && data.length > 0) {
-      return data.map((entry: any) => ({
-        id: entry.id,
-        learnerId: entry.learner_id,
-        learnerName: entry.learner_name,
-        learnerInitials: entry.learner_initials,
-        tutorId: entry.tutor_id,
-        tutor: entry.tutor_name,
-        initials: entry.initials,
-        skill: entry.skill,
-        date: entry.date,
-        time: entry.time,
-        durationMinutes: entry.duration_minutes,
-        mode: entry.mode,
-        points: entry.points,
-        status: entry.status as 'Confirmed' | 'Pending' | 'Completed' | 'Cancelled',
-        location: entry.location,
-        learningGoal: entry.learning_goal,
-        topic: entry.topic,
-        goalDescription: entry.goal_description,
-        bookingNote: entry.booking_note,
-        createdAt: entry.created_at,
-      }));
-    }
-  } catch (e) {
-    // Supabase failed, fallback to localStorage
-  }
-  // Fallback to localStorage
   const raw = safeReadJSON<unknown>(STORAGE_KEYS.sessions, null);
   if (!Array.isArray(raw)) {
     const seeded = getInitialSessions();

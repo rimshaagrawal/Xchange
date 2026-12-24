@@ -1,13 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
-  CircleHelp, Clock3, Code2, Coins, Compass, Copy, Download, Edit3, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
+  CircleAlert, CircleHelp, Clock3, Code2, Coins, Compass, Copy, Download, Edit3, ExternalLink, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
   Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic, Mic2, MicOff, MoreHorizontal, NotebookPen, PenTool, PhoneOff,
-  Plus, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, UserRound, Users, Video, VideoOff, WalletCards, X, Zap,
+  Plus, RefreshCw, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, Upload, UserRound, Users, Video, VideoOff, WalletCards, X, Zap,
 } from 'lucide-react';
-import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, FavoriteButton, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, useFavorites, WeeklyCalendar } from '@/components';
+import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, FavoriteButton, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, OverlappingCalendar, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, useFavorites, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
 import { categories, communities, leaderboard, notifications, pods, questions, skills, students, transactions, type BountyItem, type MeetingChatMessage, type SessionRecap, type Student, type StudyBuddyContract } from '@/data/mock';
+import {
+  clearImportedBusyEvents,
+  getImportedBusySlotSet,
+  loadImportedBusyEvents,
+  previewIcsImport,
+  saveImportedBusyEvents,
+  type ImportedBusyEvent,
+} from '@/lib/ics';
+import {
+  computeCompatibility,
+  computeOverlappingCalendar,
+  formatSlotDisplay,
+  getLocalTimezoneLabel,
+  GOOGLE_REQUIRED_SCOPES,
+  isGoogleOAuthConfigured,
+  isStudentAvailableNow,
+  loadGoogleCalendarState,
+  saveGoogleCalendarState,
+  type GoogleCalendarState,
+} from '@/lib/scheduling';
 import {
   adjustPointsBalance,
   claimBounty,
@@ -19,6 +39,7 @@ import {
   getDemoAccount,
   getPointsBalance,
   getSessionById,
+  listAllSessions,
   listBounties,
   listSessionsForAccount,
   listStudyBuddyContracts,
@@ -447,30 +468,91 @@ const DURATION_OPTIONS = [
   { value: 60, label: '60 minutes', note: 'Deep dive' },
 ] as const;
 
+type BookingPrefill = {
+  skill?: string;
+  duration?: 15 | 30 | 60;
+  topic?: string;
+  goal?: LearningGoalType;
+  immediate?: boolean;
+  isRebook?: boolean;
+};
+
 function RequestModal({
   student,
   account,
+  prefill,
   onSwitchRole,
   onClose,
 }: {
   student: Student;
   account: DemoAccount;
+  prefill?: BookingPrefill;
   onSwitchRole?: (role: DemoRole) => void;
   onClose: () => void;
 }) {
   const [created, setCreated] = useState<SessionRecord | null>(null);
-  const [selectedSkill, setSelectedSkill] = useState(student.skills[0]);
-  const [duration, setDuration] = useState<15 | 30 | 60>(30);
-  const [learningGoal, setLearningGoal] = useState<LearningGoalType | ''>('');
-  const [topic, setTopic] = useState('');
+  const [selectedSkill, setSelectedSkill] = useState(
+    prefill?.skill && student.skills.includes(prefill.skill) ? prefill.skill : student.skills[0]
+  );
+  const [duration, setDuration] = useState<15 | 30 | 60>(prefill?.duration ?? 30);
+  const [learningGoal, setLearningGoal] = useState<LearningGoalType | ''>(prefill?.goal ?? '');
+  const [topic, setTopic] = useState(prefill?.topic ?? '');
   const [goalDescription, setGoalDescription] = useState('');
   const [bookingNote, setBookingNote] = useState('');
+  const [mode, setMode] = useState<'Campus' | 'Online'>('Campus');
+  const [meetRequested, setMeetRequested] = useState(false);
   const [error, setError] = useState('');
+
+  const viewerSlots = useMemo(() => loadAvailability(), []);
+  const busySlots = useMemo(() => getImportedBusySlotSet(), []);
+  const allSessions = useMemo(() => listAllSessions(), []);
+  const timezoneLabel = useMemo(() => getLocalTimezoneLabel(), []);
+  const gcalState = useMemo(() => loadGoogleCalendarState(), []);
+
+  const compatibility = useMemo(
+    () =>
+      computeCompatibility({
+        student,
+        account,
+        viewerSlots,
+        allSessions,
+      }),
+    [student, account, viewerSlots, allSessions]
+  );
+
+  const overlap = useMemo(
+    () =>
+      computeOverlappingCalendar({
+        student,
+        viewerSlots,
+        viewerBusySlots: busySlots,
+        allSessions,
+        durationMinutes: duration,
+      }),
+    [student, viewerSlots, busySlots, allSessions, duration]
+  );
+
+  const [selectedSlot, setSelectedSlot] = useState<string>(() => overlap.overlappingSlots[0] || '');
+
+  useEffect(() => {
+    if (prefill?.immediate) return;
+    if (selectedSlot && !overlap.overlappingSlots.includes(selectedSlot)) {
+      setSelectedSlot(overlap.overlappingSlots[0] || '');
+    } else if (!selectedSlot && overlap.overlappingSlots.length > 0) {
+      setSelectedSlot(overlap.overlappingSlots[0]);
+    }
+  }, [overlap.overlappingSlots, selectedSlot, prefill?.immediate]);
+
   const estimatedPoints = Math.round((student.points * duration) / 60);
   const buddyContract = getContractForPartner(student.id);
   const hasActiveStreak = Boolean(buddyContract?.streakActive);
   const streakBonusPoints = hasActiveStreak ? Math.round(estimatedPoints * 0.1) : 0;
   const isSelf = account.id === student.id;
+  const slotDisplay = prefill?.immediate
+    ? { date: 'Today, Now', time: `Starts immediately (${duration} min)` }
+    : selectedSlot
+      ? formatSlotDisplay(selectedSlot, duration)
+      : null;
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -486,6 +568,10 @@ function RequestModal({
       setError('Please enter a topic so your tutor can prepare.');
       return;
     }
+    if (!prefill?.immediate && !selectedSlot) {
+      setError('Please pick a mutually available overlapping time slot on the calendar.');
+      return;
+    }
     setError('');
     const result = createSessionRequest(
       {
@@ -496,6 +582,10 @@ function RequestModal({
         topic,
         goalDescription,
         bookingNote,
+        slotKey: prefill?.immediate ? undefined : selectedSlot,
+        mode,
+        isImmediate: prefill?.immediate,
+        meetRequested: mode === 'Online' && meetRequested,
       },
       account
     );
@@ -507,7 +597,18 @@ function RequestModal({
   };
 
   return (
-    <Modal title={created ? 'Request sent' : `Learn with ${student.name.split(' ')[0]}`} onClose={onClose}>
+    <Modal
+      title={
+        created
+          ? 'Request sent'
+          : prefill?.immediate
+            ? `Immediate help with ${student.name.split(' ')[0]}`
+            : prefill?.isRebook
+              ? `Rebook with ${student.name.split(' ')[0]}`
+              : `Learn with ${student.name.split(' ')[0]}`
+      }
+      onClose={onClose}
+    >
       {created ? (
         <div className="success-modal">
           <div className="success-icon"><Check size={24} /></div>
@@ -519,6 +620,8 @@ function RequestModal({
             <div><span>Skill</span><strong>{created.skill}</strong></div>
             <div><span>Learning goal</span><strong>{created.learningGoal}</strong></div>
             <div><span>Topic</span><strong>{created.topic}</strong></div>
+            <div><span>When</span><strong>{created.date} · {created.time}</strong></div>
+            <div><span>Mode</span><strong>{created.mode}</strong></div>
             {created.goalDescription && <div><span>Details</span><strong>{created.goalDescription}</strong></div>}
             {created.bookingNote && <div><span>Note</span><strong>{created.bookingNote}</strong></div>}
             <div><span>Duration</span><strong>{created.durationMinutes} minutes</strong></div>
@@ -533,12 +636,28 @@ function RequestModal({
         <form onSubmit={handleSubmit}>
           <div className="request-profile">
             <Avatar initials={student.initials} tone={student.accent} size="lg" />
-            <div>
+            <div className="request-profile-info">
               <strong>{student.name}</strong>
               <span>{selectedSkill} · {student.points} points/hour</span>
             </div>
             <Stars rating={student.rating} />
           </div>
+
+          <div className="compat-box">
+            <div className="compat-box-head">
+              <span className="card-eyebrow">Compatibility</span>
+              <Badge tone="cream">{compatibility.score}% · {compatibility.levelLabel}</Badge>
+            </div>
+            <div className="compat-factors">
+              {compatibility.factors.map((factor) => (
+                <div key={factor.label} className={`compat-factor ${factor.matched ? 'matched' : ''}`}>
+                  <span>{factor.matched ? <Check size={11} /> : <Info size={11} />} {factor.label}</span>
+                  <small>{factor.detail}</small>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {isSelf && (
             <div className="form-inline-banner">
               <Info size={15} />
@@ -583,18 +702,6 @@ function RequestModal({
             maxLength={120}
           />
 
-          <label className="field-label" htmlFor="booking-goal-desc">
-            Short description <span>Optional</span>
-          </label>
-          <textarea
-            id="booking-goal-desc"
-            className="field textarea"
-            value={goalDescription}
-            onChange={(event) => setGoalDescription(event.target.value)}
-            placeholder="Briefly share what you’ve tried or what outcome you’re hoping for..."
-            maxLength={300}
-          />
-
           <label className="field-label">Session duration <span>{estimatedPoints} pts est.</span></label>
           <div className="duration-grid" role="group" aria-label="Session duration">
             {DURATION_OPTIONS.map((option) => (
@@ -610,6 +717,91 @@ function RequestModal({
               </button>
             ))}
           </div>
+
+          <label className="field-label">Session format</label>
+          <div className="mode-toggle-row" role="group" aria-label="Session format">
+            <button
+              type="button"
+              className={`mode-pill ${mode === 'Campus' ? 'active' : ''}`}
+              aria-pressed={mode === 'Campus'}
+              onClick={() => setMode('Campus')}
+            >
+              <MapPin size={13} /> On campus
+            </button>
+            <button
+              type="button"
+              className={`mode-pill ${mode === 'Online' ? 'active' : ''}`}
+              aria-pressed={mode === 'Online'}
+              onClick={() => setMode('Online')}
+            >
+              <Laptop size={13} /> Online
+            </button>
+          </div>
+
+          {mode === 'Online' && (
+            <div className="meet-request-box">
+              <label className="meet-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={meetRequested}
+                  onChange={(event) => setMeetRequested(event.target.checked)}
+                />
+                <span>Request Google Meet link on confirmation</span>
+              </label>
+              {meetRequested && gcalState.status !== 'connected' && (
+                <p className="meet-honest-note">
+                  <CircleAlert size={13} /> Google Calendar OAuth is {gcalState.status === 'not_configured' ? 'not configured' : gcalState.status.replace('_', ' ')}. Confirmed online sessions will use the built-in Xchange Session Room unless Google Calendar is connected in Settings.
+                </p>
+              )}
+            </div>
+          )}
+
+          {prefill?.immediate ? (
+            <div className="immediate-banner">
+              <Zap size={15} />
+              <div>
+                <strong>Immediate session · Today, Now</strong>
+                <span>{student.name.split(' ')[0]} is online now for a {duration}-minute quick session.</span>
+              </div>
+            </div>
+          ) : (
+            <div className="overlap-section">
+              <label className="field-label">
+                Overlapping availability <span>{overlap.overlappingSlots.length} mutual slots</span>
+              </label>
+              <OverlappingCalendar
+                cells={overlap.cells}
+                selectedSlot={selectedSlot}
+                tutorFirstName={student.name.split(' ')[0]}
+                timezoneLabel={timezoneLabel}
+                onSelectSlot={(slotKey) => {
+                  setSelectedSlot(slotKey);
+                  if (error) setError('');
+                }}
+              />
+              {overlap.overlappingSlots.length === 0 && (
+                <p className="form-inline-banner">
+                  <Info size={14} />
+                  <span>No overlapping slots match your current availability.</span>
+                  <button type="button" onClick={() => { onClose(); go('/sessions?tab=availability'); }}>
+                    Edit my availability
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
+
+          <label className="field-label" htmlFor="booking-goal-desc">
+            Short description <span>Optional</span>
+          </label>
+          <textarea
+            id="booking-goal-desc"
+            className="field textarea"
+            value={goalDescription}
+            onChange={(event) => setGoalDescription(event.target.value)}
+            placeholder="Briefly share what you’ve tried or what outcome you’re hoping for..."
+            maxLength={300}
+          />
 
           <label className="field-label" htmlFor="booking-note">
             Add a note <span>Optional</span>
@@ -629,8 +821,8 @@ function RequestModal({
             <div><span>Skill</span><strong>{selectedSkill}</strong></div>
             <div><span>Goal</span><strong>{learningGoal || 'Select a goal'}</strong></div>
             <div><span>Topic</span><strong>{topic.trim() || 'Enter a topic'}</strong></div>
-            <div><span>Duration</span><strong>{duration} minutes</strong></div>
-            <div><span>Next available</span><strong>{student.availability}</strong></div>
+            <div><span>Time slot</span><strong>{slotDisplay ? `${slotDisplay.date} · ${slotDisplay.time}` : 'Select an overlapping slot'}</strong></div>
+            <div><span>Duration & mode</span><strong>{duration} minutes · {mode}</strong></div>
             <div className="summary-total"><span>Estimated exchange</span><strong>{estimatedPoints} pts</strong></div>
             {hasActiveStreak && (
               <div className="booking-streak-callout" role="status">
@@ -646,7 +838,9 @@ function RequestModal({
 
           <div className="modal-actions">
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={isSelf}>Send request <Send size={15} /></Button>
+            <Button type="submit" disabled={isSelf || (!prefill?.immediate && overlap.overlappingSlots.length === 0)}>
+              Send request <Send size={15} />
+            </Button>
           </div>
         </form>
       )}
@@ -809,6 +1003,8 @@ function Dashboard({
               <MiniMatch
                 key={student.id}
                 student={student}
+                account={account}
+                sessions={sessions}
                 isFav={isFavorite(student.id)}
                 onToggleFav={() => onToggleFavorite(student)}
                 onRequest={() => onRequest(student)}
@@ -852,24 +1048,34 @@ function ArrowUpMini() { return <ArrowDownLeft size={14} />; }
 
 function MiniMatch({
   student,
+  account,
+  sessions,
   isFav,
   onToggleFav,
   onRequest,
 }: {
   student: Student;
+  account: DemoAccount;
+  sessions: SessionRecord[];
   isFav: boolean;
   onToggleFav: () => void;
   onRequest: () => void;
 }) {
+  const compat = computeCompatibility({
+    student,
+    account,
+    viewerSlots: loadAvailability(),
+    allSessions: sessions,
+  });
   return (
     <Card className="mini-match" onClick={() => go(`/profile/${student.id}`)}>
       <div className="mini-match-head">
         <Avatar initials={student.initials} tone={student.accent} />
         <div><strong>{student.name}</strong><span>{student.skills[0]}</span></div>
-        <span className="match-percentage">{student.id === 1 ? '96%' : '91%'} match</span>
+        <span className="match-percentage">{compat.score}% match</span>
         <FavoriteButton active={isFav} size="sm" label={student.name} onToggle={onToggleFav} />
       </div>
-      <p>They want to learn <strong>{student.wants[0]}</strong>, which you teach.</p>
+      <p>{compat.factors[0].detail} · {compat.factors[2].detail}.</p>
       <div className="mini-match-bottom">
         <span><Clock3 size={13} /> {student.availability}</span>
         <button
@@ -892,6 +1098,7 @@ function SessionCard({
   onOpen,
   onRespond,
   onViewRecap,
+  onRebook,
   recapId,
   showPendingDetails = false,
 }: {
@@ -900,6 +1107,7 @@ function SessionCard({
   onOpen: () => void;
   onRespond?: (sessionId: number, action: 'accept' | 'decline') => void;
   onViewRecap?: (recapId: string) => void;
+  onRebook?: (session: SessionRecord) => void;
   recapId?: string;
   showPendingDetails?: boolean;
 }) {
@@ -911,7 +1119,7 @@ function SessionCard({
   const quizUnlock = session.status === 'Completed' ? isQuizUnlocked(session) : { unlocked: false };
   const quizInProgress = session.status === 'Completed' ? getInProgressAttempt(session.id) : null;
   const quizSubmitted = session.status === 'Completed' ? getLatestSubmittedAttempt(session.id) : null;
-  const showCompletedBar = session.status === 'Completed';
+  const showCompletedBar = session.status === 'Completed' || (session.status === 'Cancelled' && Boolean(onRebook));
 
   return (
     <Card className={`session-card ${showPendingDetails || showCompletedBar ? 'session-card-expanded' : ''}`}>
@@ -962,30 +1170,37 @@ function SessionCard({
                   : 'Demo summary & post-session quiz available'}
           </span>
           <div className="session-completed-actions">
-            {recapId && onViewRecap && (
+            {onRebook && !isTutor && (
+              <Button variant="outline" size="sm" onClick={() => onRebook(session)}>
+                <RefreshCw size={13} /> Rebook
+              </Button>
+            )}
+            {session.status === 'Completed' && recapId && onViewRecap && (
               <Button variant="outline" size="sm" onClick={() => onViewRecap(recapId)}>
                 View recap
               </Button>
             )}
-            <Button
-              variant={quizUnlock.unlocked ? 'soft' : 'ghost'}
-              size="sm"
-              disabled={!quizUnlock.unlocked}
-              onClick={() => go(`/sessions/${session.id}/quiz`)}
-            >
-              <BrainCircuit size={13} />
-              {!quizUnlock.unlocked
-                ? 'Quiz locked'
-                : isTutor
-                  ? quizSubmitted
-                    ? 'View Quiz Results'
-                    : 'Set Quiz Topics'
-                  : quizInProgress
-                    ? 'Resume Quiz'
-                    : quizSubmitted
-                      ? 'Quiz Results'
-                      : 'Take Quiz'}
-            </Button>
+            {session.status === 'Completed' && (
+              <Button
+                variant={quizUnlock.unlocked ? 'soft' : 'ghost'}
+                size="sm"
+                disabled={!quizUnlock.unlocked}
+                onClick={() => go(`/sessions/${session.id}/quiz`)}
+              >
+                <BrainCircuit size={13} />
+                {!quizUnlock.unlocked
+                  ? 'Quiz locked'
+                  : isTutor
+                    ? quizSubmitted
+                      ? 'View Quiz Results'
+                      : 'Set Quiz Topics'
+                    : quizInProgress
+                      ? 'Resume Quiz'
+                      : quizSubmitted
+                        ? 'Quiz Results'
+                        : 'Take Quiz'}
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -1037,21 +1252,55 @@ function SessionCard({
 }
 
 function Matches({
+  account,
+  sessions,
   contracts,
   isFavorite,
   onToggleFavorite,
   onStartContract,
   onRequest,
 }: {
+  account: DemoAccount;
+  sessions: SessionRecord[];
   contracts: StudyBuddyContract[];
   isFavorite: (studentId: number) => boolean;
   onToggleFavorite: (student: Student) => void;
   onStartContract: (student: Student) => void;
-  onRequest: (student: Student) => void;
+  onRequest: (student: Student, prefill?: BookingPrefill) => void;
 }) {
-  const [filter, setFilter] = useState('Recommended');
+  const [filter, setFilter] = useState<'Recommended' | 'Highest rated' | 'Available now'>('Recommended');
   const [showOrbit, setShowOrbit] = useState(false);
-  const sorted = filter === 'Highest rated' ? [...students].sort((a, b) => b.rating - a.rating) : students;
+  const [onlyAvailableNow, setOnlyAvailableNow] = useState(false);
+  const viewerSlots = useMemo(() => loadAvailability(), []);
+
+  const enriched = useMemo(() => {
+    return students
+      .filter((student) => student.id !== account.id)
+      .map((student) => ({
+        student,
+        compat: computeCompatibility({
+          student,
+          account,
+          viewerSlots,
+          allSessions: sessions,
+        }),
+        nowStatus: isStudentAvailableNow(student, sessions),
+      }));
+  }, [account, viewerSlots, sessions]);
+
+  const filtered = useMemo(() => {
+    const base =
+      filter === 'Available now' || onlyAvailableNow
+        ? enriched.filter((item) => item.nowStatus.available)
+        : enriched;
+    if (filter === 'Highest rated') {
+      return [...base].sort((a, b) => b.student.rating - a.student.rating);
+    }
+    return [...base].sort((a, b) => b.compat.score - a.compat.score);
+  }, [enriched, filter, onlyAvailableNow]);
+
+  const availableNowCount = enriched.filter((item) => item.nowStatus.available).length;
+
   return (
     <>
       <PageTitle
@@ -1059,9 +1308,26 @@ function Matches({
         title="Matches with momentum."
         description="Thoughtful pairings based on what you know, what you want, and when you’re free."
         action={
-          <Button variant="soft" onClick={() => setShowOrbit((open) => !open)}>
-            <Flame size={15} /> {showOrbit ? 'Hide spinner' : 'Spin for Buddy'}
-          </Button>
+          <div className="match-header-actions">
+            <Button
+              variant={filter === 'Available now' || onlyAvailableNow ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => {
+                if (filter === 'Available now') {
+                  setFilter('Recommended');
+                  setOnlyAvailableNow(false);
+                } else {
+                  setFilter('Available now');
+                  setOnlyAvailableNow(true);
+                }
+              }}
+            >
+              <Zap size={14} /> Available now ({availableNowCount})
+            </Button>
+            <Button variant="soft" onClick={() => setShowOrbit((open) => !open)}>
+              <Flame size={15} /> {showOrbit ? 'Hide spinner' : 'Spin for Buddy'}
+            </Button>
+          </div>
         }
       />
       <div className="match-banner">
@@ -1077,52 +1343,86 @@ function Matches({
             isFavorite={isFavorite}
             onToggleFavorite={onToggleFavorite}
             onStartContract={onStartContract}
-            onRequestSession={onRequest}
+            onRequestSession={(s) => onRequest(s)}
           />
         </div>
       )}
       <div className="tabs-row">
         <div className="tabs">
-          <button className={filter === 'Recommended' ? 'active' : ''} onClick={() => setFilter('Recommended')}>For you <span>12</span></button>
-          <button className={filter === 'Highest rated' ? 'active' : ''} onClick={() => setFilter('Highest rated')}>Highest rated</button>
+          <button className={filter === 'Recommended' ? 'active' : ''} onClick={() => { setFilter('Recommended'); setOnlyAvailableNow(false); }}>For you <span>{enriched.length}</span></button>
+          <button className={filter === 'Available now' ? 'active' : ''} onClick={() => { setFilter('Available now'); setOnlyAvailableNow(true); }}>Available now <span>{availableNowCount}</span></button>
+          <button className={filter === 'Highest rated' ? 'active' : ''} onClick={() => { setFilter('Highest rated'); setOnlyAvailableNow(false); }}>Highest rated</button>
           <button onClick={() => go('/explore')}>Browse all</button>
         </div>
         <div className="view-toggle"><button className="active"><ListFilter size={15} /></button><button><LayoutGridIcon /></button></div>
       </div>
-      <div className="match-grid">
-        {sorted.map((student) => {
-          const contract = contracts.find((item) => item.partnerId === String(student.id));
-          const streakBadge = contract ? (
-            contract.streakActive ? (
-              <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>
-            ) : (
-              <Badge tone="pink">Buddy {contract.completedSessions}/{contract.targetSessions}</Badge>
-            )
-          ) : undefined;
-          return (
-            <div className="match-card-wrap" key={student.id}>
-              <div className="match-score"><Sparkles size={13} /> {student.id === 1 ? 96 : student.id === 2 ? 91 : 88}% match</div>
-              <StudentCard
-                student={student}
-                streakBadge={streakBadge}
-                favoriteControl={
-                  <FavoriteButton
-                    active={isFavorite(student.id)}
-                    label={student.name}
-                    onToggle={() => onToggleFavorite(student)}
-                  />
-                }
-                onRequest={() => onRequest(student)}
-                onView={() => go(`/profile/${student.id}`)}
-              />
-              <div className="match-reason">
-                <strong>Why this match?</strong>
-                <span>They teach {student.skills[0]} and want to learn {student.wants[0]}.</span>
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<Zap size={24} />}
+          title="No one is available right this minute"
+          description="All matching tutors are either offline or currently in an immediate session. You can still book a future overlapping slot."
+          action={<Button onClick={() => { setFilter('Recommended'); setOnlyAvailableNow(false); }}>Show all matches</Button>}
+        />
+      ) : (
+        <div className="match-grid">
+          {filtered.map(({ student, compat, nowStatus }) => {
+            const contract = contracts.find((item) => item.partnerId === String(student.id));
+            const streakBadge = contract ? (
+              contract.streakActive ? (
+                <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>
+              ) : (
+                <Badge tone="pink">Buddy {contract.completedSessions}/{contract.targetSessions}</Badge>
+              )
+            ) : undefined;
+            return (
+              <div className="match-card-wrap" key={student.id}>
+                <div className="match-score">
+                  <Sparkles size={13} /> {compat.score}% match
+                  {nowStatus.available && <span className="now-dot" title="Online & free now"> · Now</span>}
+                </div>
+                <StudentCard
+                  student={student}
+                  streakBadge={streakBadge}
+                  favoriteControl={
+                    <FavoriteButton
+                      active={isFavorite(student.id)}
+                      label={student.name}
+                      onToggle={() => onToggleFavorite(student)}
+                    />
+                  }
+                  onRequest={() =>
+                    onRequest(
+                      student,
+                      filter === 'Available now' && nowStatus.available
+                        ? { immediate: true, duration: 15 }
+                        : undefined
+                    )
+                  }
+                  onView={() => go(`/profile/${student.id}`)}
+                />
+                <div className="match-reason">
+                  <div className="match-reason-factors">
+                    {compat.factors.map((f) => (
+                      <span key={f.label} className={f.matched ? 'matched' : ''}>
+                        {f.matched ? '✓' : '·'} {f.detail}
+                      </span>
+                    ))}
+                  </div>
+                  {nowStatus.available && (
+                    <button
+                      type="button"
+                      className="immediate-link"
+                      onClick={() => onRequest(student, { immediate: true, duration: 15 })}
+                    >
+                      <Zap size={11} /> Instant 15m help
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }
@@ -1256,10 +1556,12 @@ function SessionsPage({
   account,
   sessions,
   recaps,
+  onRebook,
 }: {
   account: DemoAccount;
   sessions: SessionRecord[];
   recaps: SessionRecap[];
+  onRebook: (session: SessionRecord) => void;
 }) {
   const initialParam = new URLSearchParams(window.location.search).get('tab');
   const initialTab =
@@ -1270,10 +1572,24 @@ function SessionsPage({
         : 'Upcoming';
   const [tab, setTab] = useState(initialTab);
   const [selectedSlots, setSelectedSlots] = useState<string[]>(() => loadAvailability());
+  const [dirtySlots, setDirtySlots] = useState(false);
+  const [importedBusyEvents, setImportedBusyEvents] = useState<ImportedBusyEvent[]>(() => loadImportedBusyEvents());
+  const [icsPreview, setIcsPreview] = useState<{
+    fileName: string;
+    newEvents: ImportedBusyEvent[];
+    duplicateCount: number;
+  } | null>(null);
+  const [icsError, setIcsError] = useState('');
   const [newDay, setNewDay] = useState<string>('Fri');
   const [newTime, setNewTime] = useState<string>('6:00 PM');
   const [feedback, setFeedback] = useState<string>('');
   const [requestError, setRequestError] = useState<string>('');
+
+  const busySlotSet = useMemo(() => {
+    const set = new Set<string>();
+    importedBusyEvents.forEach((ev) => ev.slots.forEach((s) => set.add(s)));
+    return set;
+  }, [importedBusyEvents]);
 
   useEffect(() => {
     const syncTabFromUrl = () => {
@@ -1302,6 +1618,7 @@ function SessionsPage({
     setSelectedSlots(next);
     try {
       localStorage.setItem(AVAILABILITY_STORAGE_KEY, JSON.stringify(next));
+      setDirtySlots(false);
     } catch {
       setFeedback('Could not save availability in this browser.');
       return;
@@ -1309,12 +1626,25 @@ function SessionsPage({
     if (message) setFeedback(message);
   };
   const toggleSlot = (slotKey: string) => {
+    if (busySlotSet.has(slotKey)) {
+      setFeedback('That slot is blocked by your imported .ics timetable.');
+      return;
+    }
     const exists = selectedSlots.includes(slotKey);
     const next = exists ? selectedSlots.filter((item) => item !== slotKey) : [...selectedSlots, slotKey];
-    saveSlots(next, exists ? 'Availability slot removed.' : 'Availability slot saved.');
+    setSelectedSlots(next);
+    setDirtySlots(true);
+    try {
+      localStorage.setItem(AVAILABILITY_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // handled on explicit save
+    }
+    setFeedback(exists ? 'Slot removed (saved).' : 'Slot selected (saved).');
   };
   const toggleDay = (dayKey: string) => {
-    const openDaySlots = CALENDAR_SLOTS.map((time) => `${dayKey}|${time}`).filter((key) => !bookedSlotKeys.has(key));
+    const openDaySlots = CALENDAR_SLOTS.map((time) => `${dayKey}|${time}`).filter(
+      (key) => !bookedSlotKeys.has(key) && !busySlotSet.has(key)
+    );
     const hasAny = openDaySlots.some((slot) => selectedSlots.includes(slot));
     const next = hasAny
       ? selectedSlots.filter((slot) => !slot.startsWith(`${dayKey}|`))
@@ -1328,6 +1658,10 @@ function SessionsPage({
       setFeedback(`You already have a session booked on ${newDay} at ${newTime}.`);
       return;
     }
+    if (busySlotSet.has(slotKey)) {
+      setFeedback(`${newDay} at ${newTime} is marked busy in your imported .ics timetable.`);
+      return;
+    }
     if (selectedSlots.includes(slotKey)) {
       setFeedback(`${newDay} at ${newTime} is already marked available.`);
       return;
@@ -1335,6 +1669,61 @@ function SessionsPage({
     saveSlots([...selectedSlots, slotKey], `Added ${newDay} at ${newTime} to your availability.`);
   };
   const clearSlots = () => saveSlots([], 'Cleared all available time slots.');
+
+  const handleIcsFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    setIcsError('');
+    setIcsPreview(null);
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.ics') && file.type !== 'text/calendar') {
+      setIcsError('Please upload a valid .ics calendar file.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setIcsError('Calendar file is too large (max 2 MB).');
+      return;
+    }
+    try {
+      const content = await file.text();
+      const preview = previewIcsImport(content, importedBusyEvents);
+      if (!preview.ok) {
+        setIcsError(preview.error);
+        return;
+      }
+      setIcsPreview({
+        fileName: file.name,
+        newEvents: preview.newEvents,
+        duplicateCount: preview.duplicateCount,
+      });
+    } catch {
+      setIcsError('Could not read the selected .ics file.');
+    }
+  };
+
+  const confirmIcsImport = () => {
+    if (!icsPreview) return;
+    const merged = [...importedBusyEvents, ...icsPreview.newEvents];
+    saveImportedBusyEvents(merged);
+    setImportedBusyEvents(merged);
+    const newlyBusy = new Set<string>();
+    icsPreview.newEvents.forEach((ev) => ev.slots.forEach((s) => newlyBusy.add(s)));
+    const pruned = selectedSlots.filter((s) => !newlyBusy.has(s));
+    if (pruned.length !== selectedSlots.length) {
+      saveSlots(pruned);
+    }
+    setFeedback(
+      `Imported ${icsPreview.newEvents.length} busy timetable ${icsPreview.newEvents.length === 1 ? 'event' : 'events'} from ${icsPreview.fileName}.`
+    );
+    setIcsPreview(null);
+  };
+
+  const handleClearIcs = () => {
+    clearImportedBusyEvents();
+    setImportedBusyEvents([]);
+    setIcsPreview(null);
+    setFeedback('Cleared imported .ics timetable busy periods.');
+  };
 
   const handleRespond = (sessionId: number, action: 'accept' | 'decline') => {
     setRequestError('');
@@ -1425,17 +1814,83 @@ function SessionsPage({
               </select>
             </label>
             <Button type="submit" size="sm"><Plus size={14} /> Add available time</Button>
+            <Button
+              type="button"
+              variant={dirtySlots ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => saveSlots(selectedSlots, `Saved ${selectedSlots.length} available ${selectedSlots.length === 1 ? 'slot' : 'slots'}.`)}
+            >
+              <Check size={14} /> Save availability
+            </Button>
           </form>
           <WeeklyCalendar
             selectedSlots={selectedSlots}
             bookedSessions={sessions}
+            busySlots={busySlotSet}
             onToggleSlot={toggleSlot}
             onToggleDay={toggleDay}
             onOpenSession={(id) => go(`/sessions/${id}`)}
             onClear={clearSlots}
           />
+          <div className="ics-import-panel">
+            <div className="ics-import-head">
+              <div>
+                <span className="card-eyebrow">Timetable import (.ics)</span>
+                <h3>Block busy class hours automatically</h3>
+                <p>Upload your university or Google Calendar <code>.ics</code> file. Imported events are marked as <strong>busy</strong> so you won’t be matched during class.</p>
+              </div>
+              <div className="ics-import-actions">
+                <label className="ics-upload-btn">
+                  <Upload size={14} />
+                  <span>Import .ics file</span>
+                  <input type="file" accept=".ics,text/calendar" onChange={handleIcsFile} />
+                </label>
+                {importedBusyEvents.length > 0 && (
+                  <Button variant="ghost" size="sm" onClick={handleClearIcs}>
+                    Clear imported ({importedBusyEvents.length})
+                  </Button>
+                )}
+              </div>
+            </div>
+            {icsError && <p className="form-error" role="alert">{icsError}</p>}
+            {icsPreview && (
+              <div className="ics-preview-box">
+                <div className="ics-preview-head">
+                  <div>
+                    <strong>Preview: {icsPreview.fileName}</strong>
+                    <span>
+                      {icsPreview.newEvents.length} new busy {icsPreview.newEvents.length === 1 ? 'event' : 'events'}
+                      {icsPreview.duplicateCount > 0 ? ` · ${icsPreview.duplicateCount} duplicate skipped` : ''}
+                    </span>
+                  </div>
+                  <div className="ics-preview-buttons">
+                    <Button variant="ghost" size="sm" onClick={() => setIcsPreview(null)}>Cancel</Button>
+                    <Button size="sm" disabled={icsPreview.newEvents.length === 0} onClick={confirmIcsImport}>
+                      <Check size={14} /> Confirm import
+                    </Button>
+                  </div>
+                </div>
+                {icsPreview.newEvents.length > 0 ? (
+                  <div className="ics-preview-list">
+                    {icsPreview.newEvents.slice(0, 6).map((ev) => (
+                      <div key={ev.id} className="ics-preview-item">
+                        <strong>{ev.summary}</strong>
+                        <span>{ev.days.join(', ')} · {ev.startTime} – {ev.endTime}</span>
+                        {ev.recurring && <Badge tone="cream">Weekly</Badge>}
+                      </div>
+                    ))}
+                    {icsPreview.newEvents.length > 6 && (
+                      <small className="ics-more-note">+ {icsPreview.newEvents.length - 6} more events</small>
+                    )}
+                  </div>
+                ) : (
+                  <p className="ics-dup-note">All events in this file were already imported.</p>
+                )}
+              </div>
+            )}
+          </div>
           <p className="settings-help">
-            <Info size={14} /> Click any booked session block to view its details. Changes to your available time slots save automatically in this browser.
+            <Info size={14} /> Click any booked session block to view its details. Local timezone: {getLocalTimezoneLabel()}.
           </p>
         </Card>
       ) : (
@@ -1449,6 +1904,7 @@ function SessionsPage({
                 account={account}
                 recapId={matchingRecap?.id}
                 onViewRecap={(id) => go(`/recaps/${id}`)}
+                onRebook={tab === 'Completed' || tab === 'Cancelled' ? onRebook : undefined}
                 showPendingDetails={tab === 'Pending Requests'}
                 onRespond={handleRespond}
                 onOpen={() => go(`/sessions/${session.id}`)}
@@ -1476,12 +1932,15 @@ function SessionsPage({
 function SessionDetails({
   sessionId,
   account,
+  onRebook,
 }: {
   sessionId: string;
   account: DemoAccount;
+  onRebook: (session: SessionRecord) => void;
 }) {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [copiedMeet, setCopiedMeet] = useState(false);
   const parsedId = Number(sessionId);
   const session = Number.isFinite(parsedId) ? getSessionById(parsedId) : null;
 
@@ -1556,6 +2015,11 @@ function SessionDetails({
             </>
           ) : session.status === 'Completed' ? (
             <>
+              {!isTutor && (
+                <Button variant="outline" onClick={() => onRebook(session)}>
+                  <RefreshCw size={15} /> Rebook
+                </Button>
+              )}
               <Button variant="soft" onClick={() => go('/recaps')}>All notes</Button>
               {existingRecap && (
                 <Button onClick={() => go(`/recaps/${existingRecap.id}`)}>
@@ -1565,6 +2029,11 @@ function SessionDetails({
             </>
           ) : (
             <>
+              {session.status === 'Cancelled' && !isTutor && (
+                <Button variant="outline" onClick={() => onRebook(session)}>
+                  <RefreshCw size={15} /> Rebook
+                </Button>
+              )}
               <Button variant="soft"><MoreHorizontal size={17} /> More</Button>
               {session.status === 'Confirmed' && (
                 <Button onClick={() => go(`/sessions/${session.id}/room`)}>
@@ -1618,6 +2087,52 @@ function SessionDetails({
               <div><span>Where you’ll meet</span><strong>{session.location}</strong><small>{session.mode === 'Online' ? 'Online session' : 'Public campus space'}</small></div>
               <button aria-label="Copy location"><Copy size={15} /></button>
             </div>
+            {session.mode === 'Online' && (
+              <div className="overview-row meet-overview-row">
+                <div className="overview-icon"><Video size={18} /></div>
+                <div>
+                  <span>Google Meet</span>
+                  {session.meetUrl ? (
+                    <>
+                      <strong>{session.meetUrl}</strong>
+                      <small>Ready to join · synced with Google Calendar</small>
+                    </>
+                  ) : session.meetStatus === 'failed' || session.meetStatus === 'not_connected' ? (
+                    <>
+                      <strong>Meet link unavailable</strong>
+                      <small>{session.meetError || 'Google Calendar OAuth is not connected. Use the Xchange Session Room instead.'}</small>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Built-in Xchange Session Room</strong>
+                      <small>Connect Google Calendar in Settings to attach Meet links automatically.</small>
+                    </>
+                  )}
+                </div>
+                {session.meetUrl ? (
+                  <div className="meet-row-actions">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(session.meetUrl || '');
+                        setCopiedMeet(true);
+                        window.setTimeout(() => setCopiedMeet(false), 2000);
+                      }}
+                    >
+                      <Copy size={13} /> {copiedMeet ? 'Copied' : 'Copy'}
+                    </Button>
+                    <a className="button button-soft button-sm" href={session.meetUrl} target="_blank" rel="noreferrer">
+                      Open <ExternalLink size={13} />
+                    </a>
+                  </div>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={() => go('/settings?tab=connected')}>
+                    Settings
+                  </Button>
+                )}
+              </div>
+            )}
             <div className="overview-row">
               <div className="overview-icon"><Coins size={18} /></div>
               <div><span>Points exchange</span><strong>{session.points} points</strong><small>Held until both sides check in</small></div>
@@ -3562,8 +4077,178 @@ function NotificationsPage() {
 function NotificationIcon({ name }: { name: string }) { const icons: Record<string, React.ReactNode> = { CalendarCheck: <CalendarCheck size={17} />, Sparkles: <Sparkles size={17} />, MessageCircle: <MessageCircle size={17} />, Coins: <Coins size={17} /> }; return icons[name] || <Bell size={17} />; }
 
 function SettingsPage() {
+  const initialTabParam = new URLSearchParams(window.location.search).get('tab');
+  const [activeTab, setActiveTab] = useState<'account' | 'privacy' | 'notifications' | 'connected' | 'blocked'>(
+    initialTabParam === 'connected' ? 'connected' : 'account'
+  );
   const [saved, setSaved] = useState(false);
-  return <><PageTitle eyebrow="Make it work for you" title="Settings" description="Your campus experience, at your pace." /><div className="settings-layout"><div className="settings-nav"><button className="active"><UserRound size={16} /> Account</button><button><ShieldCheck size={16} /> Privacy & safety</button><button><Bell size={16} /> Notifications</button><button><Calendar size={16} /> Connected tools</button><button><Lock size={16} /> Blocked users</button></div><div className="settings-content"><Card className="settings-card"><div className="settings-card-head"><div><span className="card-eyebrow">Account details</span><h3>How campus sees you</h3></div><Badge tone="pink">Saved privately</Badge></div><div className="settings-fields"><label className="field-label">Display name<input className="field" defaultValue="Jordan Davis" /></label><label className="field-label">College email<input className="field" defaultValue="jordan@northbridge.edu" disabled /></label><label className="field-label">Course & year<select className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></select></label><label className="field-label">Learning mode<select className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></select></label></div><div className="settings-save"><span>{saved && <><Check size={14} /> Changes saved</>}</span><Button onClick={() => setSaved(true)}>Save changes</Button></div></Card><Card className="settings-card danger-card"><div><span className="card-eyebrow">Account actions</span><h3>Keep your data yours</h3><p>Download your activity or request deletion of your demo account.</p></div><div><Button variant="outline">Download data</Button><Button variant="ghost">Request deletion</Button></div></Card></div></div></>;
+  const [gcal, setGcal] = useState<GoogleCalendarState>(() => loadGoogleCalendarState());
+  const oauthConfigured = isGoogleOAuthConfigured();
+
+  const updateGcal = (next: GoogleCalendarState) => {
+    saveGoogleCalendarState(next);
+    setGcal(next);
+  };
+
+  const handleConnectGoogle = () => {
+    if (!oauthConfigured) {
+      updateGcal({
+        status: 'not_configured',
+        grantedScopes: [],
+        lastError:
+          'Google OAuth Client ID (VITE_GOOGLE_CLIENT_ID) and a backend token-exchange endpoint are required for real Google Calendar & Meet sync.',
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string;
+    const redirectUri = `${window.location.origin}/settings?tab=connected`;
+    const scopeParam = encodeURIComponent(GOOGLE_REQUIRED_SCOPES.map((s) => s.scope).join(' '));
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopeParam}&access_type=offline&prompt=consent`;
+    window.location.assign(authUrl);
+  };
+
+  return (
+    <>
+      <PageTitle eyebrow="Make it work for you" title="Settings" description="Your campus experience, at your pace." />
+      <div className="settings-layout">
+        <div className="settings-nav">
+          <button className={activeTab === 'account' ? 'active' : ''} onClick={() => setActiveTab('account')}><UserRound size={16} /> Account</button>
+          <button className={activeTab === 'privacy' ? 'active' : ''} onClick={() => setActiveTab('privacy')}><ShieldCheck size={16} /> Privacy & safety</button>
+          <button className={activeTab === 'notifications' ? 'active' : ''} onClick={() => setActiveTab('notifications')}><Bell size={16} /> Notifications</button>
+          <button className={activeTab === 'connected' ? 'active' : ''} onClick={() => setActiveTab('connected')}><Calendar size={16} /> Connected tools</button>
+          <button className={activeTab === 'blocked' ? 'active' : ''} onClick={() => setActiveTab('blocked')}><Lock size={16} /> Blocked users</button>
+        </div>
+        <div className="settings-content">
+          {activeTab === 'connected' ? (
+            <>
+              <Card className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <span className="card-eyebrow">Google Calendar & Meet</span>
+                    <h3>Calendar sync & Meet links</h3>
+                  </div>
+                  <Badge
+                    tone={
+                      gcal.status === 'connected'
+                        ? 'cream'
+                        : gcal.status === 'expired' || gcal.status === 'permission_denied'
+                          ? 'pink'
+                          : 'cola'
+                    }
+                  >
+                    {gcal.status === 'connected'
+                      ? 'Connected'
+                      : gcal.status === 'not_configured'
+                        ? 'OAuth not configured'
+                        : gcal.status === 'expired'
+                          ? 'Token expired'
+                          : gcal.status === 'permission_denied'
+                            ? 'Permission error'
+                            : 'Disconnected'}
+                  </Badge>
+                </div>
+
+                {gcal.lastError && (
+                  <div className="gcal-alert" role="alert">
+                    <CircleAlert size={16} />
+                    <div>
+                      <strong>
+                        {gcal.status === 'expired'
+                          ? 'Your Google session expired'
+                          : gcal.status === 'permission_denied'
+                            ? 'Calendar permissions were declined'
+                            : 'Google Calendar sync unavailable'}
+                      </strong>
+                      <p>{gcal.lastError}</p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="gcal-scopes">
+                  <span className="card-eyebrow">Permissions requested</span>
+                  {GOOGLE_REQUIRED_SCOPES.map((item) => (
+                    <div key={item.scope} className="gcal-scope-row">
+                      <ShieldCheck size={15} />
+                      <div>
+                        <strong>{item.label}</strong>
+                        <p>{item.description}</p>
+                      </div>
+                      <Badge tone={gcal.grantedScopes.includes(item.scope) ? 'cream' : 'white'}>
+                        {gcal.grantedScopes.includes(item.scope) ? 'Granted' : 'Required'}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="gcal-actions-bar">
+                  <div className="gcal-status-note">
+                    {oauthConfigured
+                      ? 'Google OAuth Client ID detected. Connect to authorize calendar access.'
+                      : 'Frontend-only preview: add VITE_GOOGLE_CLIENT_ID and a backend OAuth token-exchange endpoint to enable real Google Calendar & Meet creation.'}
+                  </div>
+                  <div className="gcal-btn-group">
+                    {gcal.status === 'connected' ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          updateGcal({
+                            status: oauthConfigured ? 'disconnected' : 'not_configured',
+                            grantedScopes: [],
+                            updatedAt: new Date().toISOString(),
+                          })
+                        }
+                      >
+                        Disconnect
+                      </Button>
+                    ) : (
+                      <Button size="sm" onClick={handleConnectGoogle}>
+                        <Calendar size={14} /> {oauthConfigured ? 'Connect Google Calendar' : 'Check OAuth setup'}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            </>
+          ) : (
+            <>
+              <Card className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <span className="card-eyebrow">Account details</span>
+                    <h3>How campus sees you</h3>
+                  </div>
+                  <Badge tone="pink">Saved privately</Badge>
+                </div>
+                <div className="settings-fields">
+                  <label className="field-label">Display name<input className="field" defaultValue="Jordan Davis" /></label>
+                  <label className="field-label">College email<input className="field" defaultValue="jordan@northbridge.edu" disabled /></label>
+                  <label className="field-label">Course & year<select className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></select></label>
+                  <label className="field-label">Learning mode<select className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></select></label>
+                </div>
+                <div className="settings-save">
+                  <span>{saved && <><Check size={14} /> Changes saved</>}</span>
+                  <Button onClick={() => setSaved(true)}>Save changes</Button>
+                </div>
+              </Card>
+              <Card className="settings-card danger-card">
+                <div>
+                  <span className="card-eyebrow">Account actions</span>
+                  <h3>Keep your data yours</h3>
+                  <p>Download your activity or request deletion of your demo account.</p>
+                </div>
+                <div>
+                  <Button variant="outline">Download data</Button>
+                  <Button variant="ghost">Request deletion</Button>
+                </div>
+              </Card>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
 }
 
 function Admin() {
@@ -3695,6 +4380,23 @@ function App() {
     showToast(`+25 pts credited! Balance is now ${next} pts.`);
   };
 
+  const [requestState, setRequestState] = useState<{ student: Student; prefill?: BookingPrefill } | null>(null);
+  const openRequest = (student: Student, prefill?: BookingPrefill) => setRequestState({ student, prefill });
+  const handleRebook = (session: SessionRecord) => {
+    const tutorStudent = students.find((s) => s.id === session.tutorId || s.name === session.tutor);
+    if (!tutorStudent) {
+      showToast('Could not locate that tutor profile to rebook.');
+      return;
+    }
+    openRequest(tutorStudent, {
+      skill: session.skill,
+      duration: session.durationMinutes,
+      topic: session.topic,
+      goal: session.learningGoal,
+      isRebook: true,
+    });
+  };
+
   const isPublic = ['/', '/explore', '/how-it-works', '/login', '/signup'].includes(path);
   if (path === '/') return <Landing />;
   if (path === '/explore') {
@@ -3726,16 +4428,18 @@ function App() {
         onToggleFavorite={handleToggleFavorite}
         onLogBuddySession={handleLogBuddySession}
         onStartContract={handleStartContract}
-        onRequest={setRequest}
+        onRequest={openRequest}
       />
     )
     : path === '/matches' ? (
       <Matches
+        account={account}
+        sessions={accountSessions}
         contracts={contracts}
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
         onStartContract={handleStartContract}
-        onRequest={setRequest}
+        onRequest={openRequest}
       />
     )
     : path === '/favorites' ? (
@@ -3743,10 +4447,10 @@ function App() {
         favoriteIds={favorites}
         contracts={contracts}
         onToggleFavorite={handleToggleFavorite}
-        onRequest={setRequest}
+        onRequest={openRequest}
       />
     )
-    : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} recaps={recaps} />
+    : path === '/sessions' ? <SessionsPage account={account} sessions={accountSessions} recaps={recaps} onRebook={handleRebook} />
     : path.startsWith('/sessions/') && path.endsWith('/quiz') ? (
       <QuizPage
         sessionId={path.split('/')[2]}
@@ -3761,7 +4465,7 @@ function App() {
         onNotify={(msg) => showToast(msg)}
       />
     )
-    : path.startsWith('/sessions/') ? <SessionDetails sessionId={path.split('/')[2]} account={account} />
+    : path.startsWith('/sessions/') ? <SessionDetails sessionId={path.split('/')[2]} account={account} onRebook={handleRebook} />
     : path === '/recaps' ? <RecapsPage recaps={recaps} />
     : path.startsWith('/recaps/') ? (
       <RecapDetailPage
@@ -3801,7 +4505,7 @@ function App() {
         contracts={contracts}
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
-        onRequest={setRequest}
+        onRequest={openRequest}
       />
     )
     : path === '/profile' ? (
@@ -3811,7 +4515,7 @@ function App() {
         contracts={contracts}
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
-        onRequest={setRequest}
+        onRequest={openRequest}
       />
     )
     : (
@@ -3826,7 +4530,7 @@ function App() {
         onToggleFavorite={handleToggleFavorite}
         onLogBuddySession={handleLogBuddySession}
         onStartContract={handleStartContract}
-        onRequest={setRequest}
+        onRequest={openRequest}
       />
     );
   return (
@@ -3840,12 +4544,13 @@ function App() {
       title={isPublic ? undefined : undefined}
     >
       {content}
-      {request && (
+      {requestState && (
         <RequestModal
-          student={request}
+          student={requestState.student}
           account={account}
+          prefill={requestState.prefill}
           onSwitchRole={handleSwitchRole}
-          onClose={() => setRequest(null)}
+          onClose={() => setRequestState(null)}
         />
       )}
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />

@@ -52,6 +52,12 @@ export type SessionRecord = {
   bookingNote?: string;
   partNumber?: number;
   totalParts?: number;
+  slotKey?: string;
+  isImmediate?: boolean;
+  meetRequested?: boolean;
+  meetUrl?: string;
+  meetStatus?: 'not_connected' | 'not_requested' | 'ready' | 'failed';
+  meetError?: string;
   createdAt: string;
 };
 
@@ -166,4 +172,8 @@ export type CreateSessionInput = {
   topic: string;
   goalDescription?: string;
   bookingNote?: string;
+  slotKey?: string;
+  mode?: 'Online' | 'Campus';
+  isImmediate?: boolean;
+  meetRequested?: boolean;
 };

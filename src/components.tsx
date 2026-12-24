@@ -164,6 +164,7 @@ function getSessionSlotKey(session: Session): string | null {
 export function WeeklyCalendar({
   selectedSlots,
   bookedSessions = [],
+  busySlots,
   onToggleSlot,
   onToggleDay,
   onOpenSession,
@@ -171,6 +172,7 @@ export function WeeklyCalendar({
 }: {
   selectedSlots: string[];
   bookedSessions?: Session[];
+  busySlots?: Set<string>;
   onToggleSlot: (slotKey: string) => void;
   onToggleDay: (dayKey: string) => void;
   onOpenSession?: (sessionId: number) => void;
@@ -184,17 +186,20 @@ export function WeeklyCalendar({
   });
   const activeDayCount = CALENDAR_DAYS.filter((day) => selectedSlots.some((slot) => slot.startsWith(`${day.key}|`))).length;
   const visibleBookedCount = sessionsBySlot.size;
+  const busyCount = busySlots ? busySlots.size : 0;
   return (
     <div className="weekly-calendar">
       <div className="calendar-toolbar">
         <div className="calendar-summary">
           <strong>{visibleBookedCount}</strong> booked {visibleBookedCount === 1 ? 'session' : 'sessions'} · <strong>{selectedSlots.length}</strong> available {selectedSlots.length === 1 ? 'slot' : 'slots'} across <strong>{activeDayCount}</strong> {activeDayCount === 1 ? 'day' : 'days'}
+          {busyCount > 0 && <> · <strong>{busyCount}</strong> busy (.ics)</>}
         </div>
         <div className="calendar-legend">
           <span><i className="legend-dot available" /> Available</span>
           <span><i className="legend-dot confirmed" /> Confirmed</span>
           <span><i className="legend-dot pending" /> Pending</span>
           <span><i className="legend-dot completed" /> Completed</span>
+          {busyCount > 0 && <span><i className="legend-dot busy" /> Busy (.ics)</span>}
           <span><i className="legend-dot unavailable" /> Unavailable</span>
           {selectedSlots.length > 0 && (
             <button type="button" className="calendar-clear" onClick={onClear}>Clear availability</button>
@@ -205,7 +210,7 @@ export function WeeklyCalendar({
         <div className="calendar-grid" role="grid" aria-label="Weekly sessions and availability calendar">
           <div className="calendar-corner" aria-hidden="true">Time</div>
           {CALENDAR_DAYS.map((day) => {
-            const availCount = selectedSlots.filter((slot) => slot.startsWith(`${day.key}|`) && !sessionsBySlot.has(slot)).length;
+            const availCount = selectedSlots.filter((slot) => slot.startsWith(`${day.key}|`) && !sessionsBySlot.has(slot) && !busySlots?.has(slot)).length;
             const bookedCount = Array.from(sessionsBySlot.keys()).filter((slot) => slot.startsWith(`${day.key}|`)).length;
             const hasSlots = availCount > 0 || bookedCount > 0;
             return (
@@ -249,6 +254,20 @@ export function WeeklyCalendar({
                     </button>
                   );
                 }
+                if (busySlots?.has(slotKey)) {
+                  return (
+                    <button
+                      key={slotKey}
+                      type="button"
+                      role="gridcell"
+                      disabled
+                      className="calendar-slot busy-ics"
+                      title={`${day.label} at ${time} — Busy from imported .ics timetable`}
+                    >
+                      <span className="slot-busy-label">Busy</span>
+                    </button>
+                  );
+                }
                 const selected = selectedSlots.includes(slotKey);
                 return (
                   <button
@@ -264,6 +283,90 @@ export function WeeklyCalendar({
                       <span className="slot-available-label"><Check size={12} /> Open</span>
                     ) : (
                       <span className="slot-plus">+</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export type OverlapCalendarCell = {
+  slotKey: string;
+  day: string;
+  time: string;
+  status: 'overlap' | 'viewer-only' | 'tutor-only' | 'busy' | 'booked' | 'unavailable';
+  reason?: string;
+};
+
+export function OverlappingCalendar({
+  cells,
+  selectedSlot,
+  tutorFirstName,
+  timezoneLabel,
+  onSelectSlot,
+}: {
+  cells: OverlapCalendarCell[];
+  selectedSlot: string;
+  tutorFirstName: string;
+  timezoneLabel: string;
+  onSelectSlot: (slotKey: string) => void;
+}) {
+  const cellMap = new Map(cells.map((c) => [c.slotKey, c]));
+  const overlapCount = cells.filter((c) => c.status === 'overlap').length;
+
+  return (
+    <div className="weekly-calendar overlap-calendar">
+      <div className="calendar-toolbar">
+        <div className="calendar-summary">
+          <strong>{overlapCount}</strong> mutual {overlapCount === 1 ? 'slot' : 'slots'} · <small>{timezoneLabel}</small>
+        </div>
+        <div className="calendar-legend">
+          <span><i className="legend-dot overlap" /> Mutual</span>
+          <span><i className="legend-dot tutor-only" /> {tutorFirstName} free</span>
+          <span><i className="legend-dot viewer-only" /> You free</span>
+          <span><i className="legend-dot busy" /> Busy/Booked</span>
+        </div>
+      </div>
+      <div className="calendar-scroll">
+        <div className="calendar-grid overlap-grid" role="grid" aria-label={`Overlapping availability with ${tutorFirstName}`}>
+          <div className="calendar-corner" aria-hidden="true">Time</div>
+          {CALENDAR_DAYS.map((day) => (
+            <div key={day.key} className="calendar-day-head static">{day.key}</div>
+          ))}
+          {CALENDAR_SLOTS.map((time) => (
+            <div className="calendar-row" key={time} role="row">
+              <div className="calendar-time" role="rowheader">{time}</div>
+              {CALENDAR_DAYS.map((day) => {
+                const slotKey = `${day.key}|${time}`;
+                const cell = cellMap.get(slotKey);
+                const status = cell?.status || 'unavailable';
+                const isOverlap = status === 'overlap';
+                const isSelected = selectedSlot === slotKey;
+                return (
+                  <button
+                    key={slotKey}
+                    type="button"
+                    role="gridcell"
+                    disabled={!isOverlap}
+                    aria-selected={isSelected}
+                    aria-label={`${day.label} at ${time}: ${cell?.reason || status}`}
+                    title={cell?.reason || status}
+                    className={`calendar-slot overlap-cell status-${status} ${isSelected ? 'selected' : ''}`}
+                    onClick={() => isOverlap && onSelectSlot(slotKey)}
+                  >
+                    {isSelected ? (
+                      <span className="slot-available-label"><Check size={12} /> Picked</span>
+                    ) : isOverlap ? (
+                      <span className="slot-overlap-label">Free</span>
+                    ) : status === 'busy' || status === 'booked' ? (
+                      <span className="slot-busy-label">{status === 'booked' ? 'Booked' : 'Busy'}</span>
+                    ) : (
+                      <span className="slot-dash">–</span>
                     )}
                   </button>
                 );

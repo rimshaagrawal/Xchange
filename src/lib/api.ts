@@ -15,6 +15,7 @@ import {
   saveStreaksToStore,
 } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
+import { formatSlotDisplay, getSessionSlotKeyFromRecord, loadGoogleCalendarState } from '@/lib/scheduling';
 import type {
   CreateSessionInput,
   DemoAccount,
@@ -121,9 +122,50 @@ export function createSessionRequest(
   }
 
   const all = loadSessionsFromStore();
+
+  // Prevent double-booking on the same slot or duplicate immediate requests
+  if (input.isImmediate) {
+    const activeImmediate = all.find(
+      (s) =>
+        (s.status === 'Confirmed' || s.status === 'Pending') &&
+        s.isImmediate &&
+        (s.tutorId === tutor.id || s.learnerId === learner.id)
+    );
+    if (activeImmediate) {
+      return {
+        ok: false,
+        error: `An immediate session with ${activeImmediate.tutor} is already active.`,
+      };
+    }
+  } else if (input.slotKey) {
+    const conflict = all.find((s) => {
+      if (s.status === 'Cancelled' || s.status === 'Completed') return false;
+      const existingSlot = getSessionSlotKeyFromRecord(s);
+      return existingSlot === input.slotKey && (s.tutorId === tutor.id || s.learnerId === learner.id || s.tutorId === learner.id);
+    });
+    if (conflict) {
+      return {
+        ok: false,
+        error: `That time slot conflicts with an existing ${conflict.status.toLowerCase()} session (${conflict.skill}). Please pick another overlapping slot.`,
+      };
+    }
+  }
+
   const nextId = all.reduce((max, item) => Math.max(max, item.id), 0) + 1;
   const estimatedPoints = Math.round((tutor.points * input.durationMinutes) / 60);
-  const { date, time } = buildTimeRange(tutor.availability, input.durationMinutes);
+  const { date, time } = input.isImmediate
+    ? { date: 'Today, Now', time: `Starts immediately (${input.durationMinutes} min)` }
+    : input.slotKey
+      ? formatSlotDisplay(input.slotKey, input.durationMinutes)
+      : buildTimeRange(tutor.availability, input.durationMinutes);
+  const mode = input.mode || 'Campus';
+  const gcalState = loadGoogleCalendarState();
+  const meetStatus =
+    mode === 'Online' && input.meetRequested
+      ? gcalState.status === 'connected'
+        ? 'ready'
+        : 'not_connected'
+      : 'not_requested';
 
   const newSession: SessionRecord = {
     id: nextId,
@@ -137,14 +179,25 @@ export function createSessionRequest(
     date,
     time,
     durationMinutes: input.durationMinutes,
-    mode: 'Campus',
+    mode,
     points: estimatedPoints,
     status: 'Pending',
-    location: 'Location unlocks after confirmation',
+    location:
+      mode === 'Online'
+        ? 'Xchange Session Room (unlocks on confirmation)'
+        : 'Campus space unlocks after confirmation',
     learningGoal: input.learningGoal,
     topic: trimmedTopic,
     goalDescription: input.goalDescription?.trim() || undefined,
     bookingNote: input.bookingNote?.trim() || undefined,
+    slotKey: input.slotKey,
+    isImmediate: input.isImmediate,
+    meetRequested: input.meetRequested,
+    meetStatus,
+    meetError:
+      meetStatus === 'not_connected'
+        ? 'Google Calendar is not connected. Sessions use the built-in Xchange Room unless Google OAuth is configured.'
+        : undefined,
     createdAt: new Date().toISOString(),
   };
 
@@ -175,15 +228,29 @@ export function respondToSessionRequest(
     return { ok: false, error: 'This request has already been responded to.' };
   }
 
+  const gcalState = loadGoogleCalendarState();
+  const isOnline = target.mode === 'Online';
+  const meetFailed = isOnline && target.meetRequested && gcalState.status !== 'connected';
+
   const updated: SessionRecord = {
     ...target,
     status: action === 'accept' ? 'Confirmed' : 'Cancelled',
     location:
       action === 'accept' && target.location.toLowerCase().includes('unlocks')
-        ? target.mode === 'Online'
-          ? 'Google Meet link ready'
+        ? isOnline
+          ? 'Xchange Session Room'
           : 'Student Commons · Table 4'
         : target.location,
+    meetStatus:
+      action === 'accept' && isOnline && target.meetRequested
+        ? meetFailed
+          ? 'failed'
+          : 'ready'
+        : target.meetStatus,
+    meetError:
+      action === 'accept' && meetFailed
+        ? 'Google Meet link could not be generated because Google Calendar OAuth is not connected. Use the built-in Xchange Session Room instead.'
+        : target.meetError,
   };
 
   const next = [...all];
