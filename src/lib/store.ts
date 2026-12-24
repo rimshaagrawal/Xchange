@@ -14,6 +14,7 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from '@/lib/types';
+import { supabase } from '@/lib/supabase';
 
 /**
  * IMPORTANT (Prototype Notice):
@@ -271,6 +272,58 @@ function normalizeSession(raw: unknown): SessionRecord | null {
 }
 
 export function loadSessionsFromStore(): SessionRecord[] {
+  // Try Supabase first, fallback to localStorage
+  try {
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (!error && data && data.length > 0) {
+      return data.map((entry: any) => ({
+        id: entry.id,
+        learnerId: entry.learner_id,
+        learnerName: entry.learner_name,
+        learnerInitials: entry.learner_initials,
+        tutorId: entry.tutor_id,
+        tutor: entry.tutor_name,
+        initials: entry.initials,
+        skill: entry.skill,
+        date: entry.date,
+        time: entry.time,
+        durationMinutes: entry.duration_minutes,
+        mode: entry.mode,
+        points: entry.points,
+        status: entry.status as 'Confirmed' | 'Pending' | 'Completed' | 'Cancelled',
+        location: entry.location,
+        learningGoal: entry.learning_goal,
+        topic: entry.topic,
+        goalDescription: entry.goal_description,
+        bookingNote: entry.booking_note,
+        createdAt: entry.created_at,
+      }));
+    }
+  } catch (e) {
+    // Supabase failed, fallback to localStorage
+  }
+  // Fallback to localStorage
+  const raw = safeReadJSON<unknown>(STORAGE_KEYS.sessions, null);
+  if (!Array.isArray(raw)) {
+    const seeded = getInitialSessions();
+    safeWriteJSON(STORAGE_KEYS.sessions, seeded);
+    return seeded;
+  }
+  const normalized = raw
+    .map((entry) => normalizeSession(entry))
+    .filter((entry): entry is SessionRecord => entry !== null);
+  if (normalized.length === 0 && raw.length > 0) {
+    // Old or corrupted schema: recover safely with seed data.
+    const seeded = getInitialSessions();
+    safeWriteJSON(STORAGE_KEYS.sessions, seeded);
+    return seeded;
+  }
+  return normalized;
+} catch (e) {
+  // Supabase failed, fallback to localStorage
   const raw = safeReadJSON<unknown>(STORAGE_KEYS.sessions, null);
   if (!Array.isArray(raw)) {
     const seeded = getInitialSessions();
