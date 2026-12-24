@@ -322,24 +322,6 @@ export function loadSessionsFromStore(): SessionRecord[] {
     return seeded;
   }
   return normalized;
-} catch (e) {
-  // Supabase failed, fallback to localStorage
-  const raw = safeReadJSON<unknown>(STORAGE_KEYS.sessions, null);
-  if (!Array.isArray(raw)) {
-    const seeded = getInitialSessions();
-    safeWriteJSON(STORAGE_KEYS.sessions, seeded);
-    return seeded;
-  }
-  const normalized = raw
-    .map((entry) => normalizeSession(entry))
-    .filter((entry): entry is SessionRecord => entry !== null);
-  if (normalized.length === 0 && raw.length > 0) {
-    // Old or corrupted schema: recover safely with seed data.
-    const seeded = getInitialSessions();
-    safeWriteJSON(STORAGE_KEYS.sessions, seeded);
-    return seeded;
-  }
-  return normalized;
 }
 
 export function saveSessionsToStore(nextSessions: SessionRecord[]): boolean {

@@ -14,6 +14,7 @@ import {
   saveSessionsToStore,
   saveStreaksToStore,
 } from '@/lib/store';
+import { supabase } from '@/lib/supabase';
 import type {
   CreateSessionInput,
   DemoAccount,

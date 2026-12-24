@@ -9,7 +9,6 @@ export const supabase = createClient(
   {
     auth: {
       persistSession: true,
-      autoRefreshSession: true,
       storage: localStorage
     }
   }
