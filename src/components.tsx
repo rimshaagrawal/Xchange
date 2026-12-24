@@ -14,7 +14,7 @@ export function Logo({ light = false }: { light?: boolean }) {
 }
 
 export function Avatar({ initials, tone = 'cola', size = 'md' }: { initials: string; tone?: Tone; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
-  return <span className={`avatar avatar-${tone} avatar-${size}`}>{initials}</span>;
+  return <span className={`avatar avatar-${tone} avatar-${size} inline-flex items-center justify-center rounded-full shrink-0`}>{initials}</span>;
 }
 
 export function Button({ children, onClick, variant = 'primary', size = 'md', icon, type = 'button', disabled = false }: { children: ReactNode; onClick?: () => void; variant?: 'primary' | 'soft' | 'outline' | 'ghost' | 'dark'; size?: 'sm' | 'md' | 'lg'; icon?: ReactNode; type?: 'button' | 'submit'; disabled?: boolean }) {
