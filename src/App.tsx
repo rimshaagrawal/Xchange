@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, FavoriteButton, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, OverlappingCalendar, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, useFavorites, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
+import { WorldIcon, type WorldIconName } from '@/WorldIcon';
 import {
   CollegeOtpVerification,
   DomainAllowlistCard,
@@ -104,9 +105,25 @@ import {
   suggestSessionTopics,
 } from '@/services/quiz';
 
+const worldLabels: Record<string, string> = {
+  '/dashboard': 'World Spawn', '/matches': 'Player Search', '/favorites': 'Saved Players',
+  '/sessions': 'Quest Book', '/recaps': 'Quest Journal', '/doubts': 'Notice Board',
+  '/pods': 'Guilds', '/communities': 'Villages', '/wallet': 'Emerald Inventory'
+};
+const worldNavIcons: Record<string, WorldIconName> = {
+  '/dashboard': 'block', '/explore': 'map', '/matches': 'swords', '/favorites': 'chest',
+  '/sessions': 'book', '/recaps': 'map', '/doubts': 'book', '/pods': 'tree',
+  '/communities': 'block', '/wallet': 'emerald', '/leaderboard': 'crystal'
+};
+
+function learningProgress(sessions: SessionRecord[]) {
+  const xp = sessions.filter((session) => session.status === 'Completed').length * 100;
+  return { xp, level: Math.floor(xp / 1000) + 1, progress: xp % 1000 };
+}
+
 const navGroups = [
-  { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'Favourite tutors', icon: Bookmark, path: '/favorites' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'My Notes', icon: NotebookPen, path: '/recaps' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
-  { label: 'Campus', items: [{ label: 'Study pods', icon: Users, path: '/pods' }, { label: 'Communities', icon: MessageSquare, path: '/communities' }, { label: 'Wallet & points', icon: WalletCards, path: '/wallet' }, { label: 'Messages', icon: MessageCircle, path: '/messages' }] },
+  { label: 'Workspace', items: [{ label: 'Overview', icon: Home, path: '/dashboard' }, { label: 'Find matches', icon: Compass, path: '/matches' }, { label: 'World Map', icon: Compass, path: '/explore' }, { label: 'Favourite tutors', icon: Bookmark, path: '/favorites' }, { label: 'My sessions', icon: CalendarCheck, path: '/sessions' }, { label: 'My Notes', icon: NotebookPen, path: '/recaps' }, { label: 'Doubt feed', icon: CircleHelp, path: '/doubts' }] },
+  { label: 'Campus', items: [{ label: 'Study pods', icon: Users, path: '/pods' }, { label: 'Communities', icon: MessageSquare, path: '/communities' }, { label: 'Wallet & points', icon: WalletCards, path: '/wallet' }, { label: 'Messages', icon: MessageCircle, path: '/messages' }, { label: 'Rankings', icon: Trophy, path: '/leaderboard' }] },
   { label: 'Personal', items: [{ label: 'My profile', icon: UserRound, path: '/profile' }, { label: 'Settings', icon: SettingsIcon, path: '/settings' }] },
 ];
 
@@ -123,7 +140,14 @@ function usePath() {
 }
 
 function LandingNav() {
-  return <nav className="landing-nav"><Logo /><div className="landing-links"><button onClick={() => go('/how-it-works')}>How it works</button><button onClick={() => go('/explore')}>Explore skills</button><button onClick={() => go('/communities')}>Communities</button><button onClick={() => go('/how-it-works#safety')}>About</button></div><div className="landing-nav-actions"><button className="text-button" onClick={() => go('/login')}>Log in</button><Button size="sm" onClick={() => go('/signup')}>Get started <ArrowRight size={15} /></Button></div><button className="mobile-menu"><Menu size={20} /></button></nav>;
+  const [menuOpen, setMenuOpen] = useState(false);
+  return <nav className="landing-nav"><Logo /><div className="landing-links"><button onClick={() => go('/how-it-works')}>How it works</button><button onClick={() => go('/explore')}>Explore skills</button><button onClick={() => go('/communities')}>Communities</button><button onClick={() => go('/how-it-works#safety')}>About</button></div><div className="landing-nav-actions"><button className="text-button" onClick={() => go('/login')}>Log in</button><Button size="sm" onClick={() => go('/signup')}>Get started <ArrowRight size={15} /></Button></div>
+    <button className="mobile-menu" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button>
+    {menuOpen && <div className="public-mobile-links">{[
+      ['How it works', '/how-it-works'], ['Explore skills', '/explore'], ['Communities', '/communities'],
+      ['About', '/how-it-works#safety'], ['Log in', '/login'], ['Get started', '/signup']
+    ].map(([label, path]) => <button key={path} onClick={() => { setMenuOpen(false); go(path); }}>{label}</button>)}</div>}
+  </nav>;
 }
 
 function PublicLayout({ children }: { children: React.ReactNode }) {
@@ -181,14 +205,6 @@ function SidebarNavContent({
   };
   return (
     <>
-      <div className="profile-mini">
-        <Avatar initials={account.initials} tone={account.role === 'learner' ? 'cream' : 'pink'} />
-        <div>
-          <strong>{account.name}</strong>
-          <span>{account.role === 'learner' ? 'Learner demo' : 'Tutor demo'} · {account.year}</span>
-        </div>
-      </div>
-      <DemoRoleSwitcher role={account.role} onSwitch={(next) => { onSwitchRole(next); onNavigate?.(); }} />
       <div className="side-nav">
         {navGroups.map((group) => (
           <div key={group.label} className="nav-group">
@@ -202,8 +218,8 @@ function SidebarNavContent({
                   className={`side-link ${active ? 'active' : ''}`}
                   onClick={() => handleNav(item.path)}
                 >
-                  <Icon size={17} />
-                  <span>{item.label}</span>
+                  {worldNavIcons[item.path] ? <WorldIcon name={worldNavIcons[item.path]} size={19} /> : <Icon size={17} />}
+                  <span>{worldLabels[item.path] || item.label}</span>
                   {item.label === 'Messages' && <span className="side-count">2</span>}
                   {item.label === 'My sessions' && pendingCount > 0 && <span className="side-count">{pendingCount}</span>}
                   {item.label === 'Favourite tutors' && favoritesCount > 0 && <span className="side-count">{favoritesCount}</span>}
@@ -215,6 +231,20 @@ function SidebarNavContent({
         ))}
       </div>
       <div className="side-bottom">
+      <div className="profile-mini">
+        <Avatar initials={account.initials} tone={account.role === 'learner' ? 'cream' : 'pink'} />
+        <div>
+          <strong>{account.name}</strong>
+          <span>{account.role === 'learner' ? 'Learner demo' : 'Tutor demo'} · {account.year}</span>
+        </div>
+      </div>
+      <DemoRoleSwitcher role={account.role} onSwitch={(next) => { onSwitchRole(next); onNavigate?.(); }} />
+        <div className="sidebar-level" title="100 XP per completed session">
+          <WorldIcon name="crystal" size={24} />
+          <div><strong>Level {learningProgress(listSessionsForAccount(account)).level}</strong>
+            <ProgressBar value={learningProgress(listSessionsForAccount(account)).progress / 10} tone="cream" />
+          </div>
+        </div>
         <div className="streak-card">
           <div className="streak-icon"><Zap size={16} fill="currentColor" /></div>
           <div><strong>4 day streak</strong><span>Keep the momentum</span></div>
@@ -263,6 +293,7 @@ function AppHeader({
   onOpenMobileMenu: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
   return (
     <header className="app-header">
       <div className="header-left-group">
@@ -288,7 +319,9 @@ function AppHeader({
           <span>{account.name.split(' ')[0]} · {account.role === 'learner' ? 'Learner' : 'Tutor'}</span>
           <RotateCcw size={12} />
         </button>
-        <div className="header-search"><Search size={16} /><input placeholder="Search campus" /></div>
+        <form className="header-search" onSubmit={(event) => { event.preventDefault(); go('/explore?q=' + encodeURIComponent(search.trim())); }}>
+          <Search size={16} /><input aria-label="Search skills and players" placeholder="Search players, skills..." value={search} onChange={(event) => setSearch(event.target.value)} />
+        </form>
         <button className="header-icon" onClick={() => go('/notifications')} aria-label="Notifications"><Bell size={18} /><span className="notification-dot" /></button>
         <button className="header-avatar" onClick={() => setOpen(!open)} aria-label="Account menu">
           <Avatar initials={account.initials} tone={account.accent} size="sm" />
@@ -442,7 +475,7 @@ function Explore({
   toast: ToastState | null;
   onDismissToast: () => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [category, setCategory] = useState('All skills');
   const [level, setLevel] = useState('All levels');
   const [request, setRequest] = useState<Student | null>(null);
@@ -913,18 +946,31 @@ function Dashboard({
     .filter((student): student is Student => Boolean(student))
     .slice(0, 4);
   const firstName = account.name.split(' ')[0];
+  const progress = learningProgress(sessions);
   return (
     <>
-      <PageTitle
-        eyebrow="Tuesday, 17 September"
-        title={`Good morning, ${firstName}.`}
-        description={
-          account.role === 'tutor'
-            ? 'Review incoming learning goals and keep your campus learners moving forward.'
-            : 'You’re building a lovely learning streak. Here’s what’s happening on campus.'
-        }
-        action={<Button onClick={() => go(account.role === 'tutor' ? '/sessions?tab=pending' : '/matches')}>{account.role === 'tutor' ? 'Review requests' : 'Find a match'} <ArrowRight size={15} /></Button>}
-      />
+      <section className="world-hero" aria-label="Player base">
+        <div className="world-hero-art" aria-hidden="true" />
+        <div className="world-hero-copy">
+          <div className="world-eyebrow"><span className="world-live-dot" /> WORLD SPAWN <span className="world-divider">/</span> PLAYER BASE</div>
+          <h1>Welcome back, {firstName}.</h1>
+          <p>{account.role === 'tutor' ? 'Your teaching quests and incoming requests await.' : 'Your learning world is ready to explore.'}</p>
+          <Button onClick={() => go(account.role === 'tutor' ? '/sessions?tab=pending' : '/matches')}>
+            {account.role === 'tutor' ? 'Review requests' : 'Find a match'} <ArrowRight size={16} />
+          </Button>
+        </div>
+        <div className="world-hero-level" title="Learning XP is calculated from completed sessions, at 100 XP per session.">
+          <WorldIcon name="crystal" size={30} />
+          <div><strong>Level {progress.level}</strong><span>{progress.progress} / 1000 XP</span></div>
+          <ProgressBar value={progress.progress / 10} tone="cream" />
+        </div>
+      </section>
+      <section className="quest-shortcuts" aria-label="Learning quests">
+        <div className="quest-shortcuts-label"><WorldIcon name="book" size={28} /><div><strong>Quest board</strong><span>Choose your next step</span></div></div>
+        <button onClick={() => go('/sessions')}><WorldIcon name="map" size={24} /> View sessions <ChevronRight size={15} /></button>
+        <button onClick={() => go('/doubts')}><WorldIcon name="chest" size={24} /> Help a player <ChevronRight size={15} /></button>
+        <button onClick={() => go('/profile')}><WorldIcon name="tree" size={24} /> View skills <ChevronRight size={15} /></button>
+      </section>
       {incomingPending.length > 0 && (
         <div className="match-banner">
           <div className="match-banner-icon"><Target size={20} /></div>
@@ -936,7 +982,7 @@ function Dashboard({
         </div>
       )}
       <div className="dashboard-grid">
-        <Card className="points-card"><div><span className="card-eyebrow">Spendable points</span><strong>{pointsBalance}</strong><span className="points-change"><ArrowUpMini /> {activeStreaksCount > 0 ? `${activeStreaksCount} duo streak${activeStreaksCount === 1 ? '' : 's'} · +10% active` : '+45 this week'}</span></div><div className="points-orbit"><Coins size={22} /></div><div className="points-card-bottom"><span>Reputation score <strong>4.8</strong></span><button onClick={() => go('/wallet')}>View wallet <ArrowRight size={14} /></button></div></Card>
+        <Card className="points-card"><div><span className="card-eyebrow">Spendable points</span><strong>{pointsBalance}</strong><span className="points-change"><ArrowUpMini /> {activeStreaksCount > 0 ? `${activeStreaksCount} duo streak${activeStreaksCount === 1 ? '' : 's'} · +10% active` : '+45 this week'}</span></div><div className="points-orbit"><WorldIcon name="emerald" size={36} /></div><div className="points-card-bottom"><span>Reputation score <strong>4.8</strong></span><button onClick={() => go('/wallet')}>View wallet <ArrowRight size={14} /></button></div></Card>
         <Card className="streak-dashboard"><div className="streak-icon large"><Zap size={20} fill="currentColor" /></div><div><span className="card-eyebrow">Your momentum</span><strong>4 day streak</strong><p>Two more sessions to unlock your next badge.</p></div><ProgressBar value={62} tone="pink" /><span className="progress-caption">3 of 5 weekly goal</span></Card>
         <Card className="quick-card"><span className="card-eyebrow">Quick actions</span><div className="quick-actions"><button onClick={() => go('/matches')}><Compass size={18} /><span>Find a match</span></button><button onClick={() => go('/doubts')}><CircleHelp size={18} /><span>Ask a doubt</span></button><button onClick={() => go('/pods')}><Users size={18} /><span>Create a pod</span></button><button onClick={() => go('/sessions?tab=availability')}><Clock3 size={18} /><span>Set availability</span></button></div></Card>
       </div>
@@ -4582,7 +4628,7 @@ function App() {
       favoritesCount={favorites.length}
       recapsCount={recaps.length}
       onSwitchRole={handleSwitchRole}
-      title={isPublic ? undefined : undefined}
+      title={worldLabels[path] || navGroups.flatMap((group) => group.items).find((item) => path === item.path || path.startsWith(item.path + '/'))?.label || (isPublic ? undefined : 'Workspace')}
     >
       {content}
       {requestState && (

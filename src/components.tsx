@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ArrowRight, Bookmark, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
 import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mock';
+import { WorldIcon } from '@/WorldIcon';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
 
 export function Logo({ light = false }: { light?: boolean }) {
   return (
     <span className={`brand-mark ${light ? 'brand-mark-light' : ''}`}>
-      <span className="brand-mark-dot" />
+      <WorldIcon name="block" size={30} />
       Xchange
     </span>
   );
@@ -30,7 +31,11 @@ export function Card({ children, className = '', onClick }: { children: ReactNod
 }
 
 export function PageTitle({ eyebrow, title, description, action }: { eyebrow?: string; title: string; description?: string; action?: ReactNode }) {
-  return <div className="page-title-row"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
+  const label = title.toLowerCase();
+  const icon = label.includes('wallet') ? 'emerald' : label.includes('pod') || label.includes('communit') ? 'tree'
+    : label.includes('session') || label.includes('note') ? 'book' : label.includes('leader') ? 'crystal'
+      : label.includes('match') || label.includes('explore') ? 'map' : 'block';
+  return <div className="page-title-row"><div><div className="eyebrow"><WorldIcon name={icon} size={18} />{eyebrow || 'Xchange'}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
 }
 
 export function SectionHeading({ title, link, onLink }: { title: string; link?: string; onLink?: () => void }) {
