@@ -54,6 +54,9 @@ export type SessionRecord = {
   partNumber?: number;
   totalParts?: number;
   slotKey?: string;
+  startsAt?: string;
+  timeZone?: string;
+  tutorTimeZone?: string;
   isImmediate?: boolean;
   meetRequested?: boolean;
   meetUrl?: string;
@@ -174,6 +177,10 @@ export type CreateSessionInput = {
   goalDescription?: string;
   bookingNote?: string;
   slotKey?: string;
+  startsAt?: string;
+  timeZone?: string;
+  tutorTimeZone?: string;
+  viewerSlots?: string[];
   mode?: 'Online' | 'Campus';
   isImmediate?: boolean;
   meetRequested?: boolean;

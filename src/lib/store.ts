@@ -292,6 +292,9 @@ function normalizeSession(raw: unknown): SessionRecord | null {
         ? Math.round(item.totalParts)
         : undefined,
     slotKey: typeof item.slotKey === 'string' && item.slotKey.trim() ? item.slotKey.trim() : undefined,
+    startsAt: typeof item.startsAt === 'string' && Number.isFinite(Date.parse(item.startsAt)) ? item.startsAt : undefined,
+    timeZone: typeof item.timeZone === 'string' ? item.timeZone : undefined,
+    tutorTimeZone: typeof item.tutorTimeZone === 'string' ? item.tutorTimeZone : undefined,
     isImmediate: item.isImmediate === true ? true : undefined,
     meetRequested: item.meetRequested === true ? true : undefined,
     meetUrl: typeof item.meetUrl === 'string' && item.meetUrl.trim() ? item.meetUrl.trim() : undefined,

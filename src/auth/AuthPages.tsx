@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { normalizeEmail } from '@/lib/collegeEmail';
 import { requestPasswordReset, resendSignupCode, signInCollege, signUpCollege, updatePassword, verifySignupCode } from '@/auth/authGateway';
 import { useAuth } from '@/auth/AuthProvider';
-import { SoundToggle } from '@/audio/SoundContext';
+import { WorldSettingsButton } from '@/world/WorldSettings';
 import './auth.css';
 
 type Mode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
@@ -135,7 +135,7 @@ export function AuthPage({ mode, navigate, embedded = false }: { mode: Mode; nav
     verify: 'Verify your college email.', forgot: 'Reset your password.', reset: 'Choose a new password.'
   };
   return <div className="auth-shell">
-    {!embedded && <SoundToggle />}
+    {!embedded && <WorldSettingsButton />}
     <div className="auth-visual">
       <div className="auth-visual-top"><Logo light /><span>For students, by students.</span></div>
       <div className="auth-visual-copy"><Kicker>Campus is full of teachers</Kicker>

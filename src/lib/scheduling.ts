@@ -2,6 +2,8 @@ import { CALENDAR_DAYS, CALENDAR_SLOTS } from '@/components';
 import { skills as catalogSkills, type Student } from '@/data/mock';
 import { getImportedBusySlotSet } from '@/lib/ics';
 import type { DemoAccount, SessionRecord } from '@/lib/types';
+import { formatZoned, nextSlotInstant, validTimeZone } from '@/world/timezone';
+import { hasWindow, nextFreeWindow, sessionConflict, weeklyWindows } from '@/world/availability';
 
 /**
  * Structured weekly availability for mock students (aligned with CALENDAR_DAYS x CALENDAR_SLOTS).
@@ -16,6 +18,38 @@ export const STUDENT_WEEKLY_AVAILABILITY: Record<number, string[]> = {
 
 export function getStudentWeeklySlots(studentId: number): string[] {
   return STUDENT_WEEKLY_AVAILABILITY[studentId] || ['Tue|6:00 PM', 'Thu|6:00 PM'];
+}
+
+// The existing campus directory is seeded demo data. Its schedules use this
+// explicitly defined campus zone until real directory records supply their own.
+export function studentSchedule(student: Student): { zone: string; slots: string[]; durations: number[] } {
+  const demo = Object.prototype.hasOwnProperty.call(STUDENT_WEEKLY_AVAILABILITY, student.id);
+  const zone = student.timeZone || (demo ? 'Asia/Kolkata' : '');
+  const slots = student.weeklySlots || (demo ? STUDENT_WEEKLY_AVAILABILITY[student.id] : []);
+  return { zone, slots, durations: student.sessionDurations || (demo ? [15, 30, 60] : []) };
+}
+
+export function computeZonedCalendar({ student, viewerSlots, viewerBusySlots, allSessions, durationMinutes, viewerZone, viewerId, now = Date.now() }: {
+  student: Student; viewerSlots: string[]; viewerBusySlots: Set<string>; allSessions: SessionRecord[];
+  durationMinutes: 15 | 30 | 60; viewerZone: string; viewerId: number; now?: number;
+}): { cells: OverlapCell[]; overlappingSlots: string[] } {
+  const schedule = studentSchedule(student);
+  const windows = weeklyWindows(schedule.slots, schedule.zone, now);
+  const overlappingSlots: string[] = [];
+  const cells: OverlapCell[] = [];
+  for (const time of CALENDAR_SLOTS) for (const day of CALENDAR_DAYS) {
+    const slotKey = `${day.key}|${time}`;
+    const instant = nextSlotInstant(slotKey, viewerZone, now);
+    const viewerFree = viewerSlots.includes(slotKey);
+    const tutorFree = instant !== null && schedule.durations.includes(durationMinutes) && hasWindow(windows, instant, durationMinutes);
+    const busy = viewerBusySlots.has(slotKey);
+    const booked = instant !== null && sessionConflict(allSessions, [student.id, viewerId], instant, durationMinutes, slotKey);
+    const status: OverlapCellStatus = booked ? 'booked' : busy ? 'busy' : viewerFree && tutorFree ? 'overlap' :
+      viewerFree ? 'viewer-only' : tutorFree ? 'tutor-only' : 'unavailable';
+    if (status === 'overlap') overlappingSlots.push(slotKey);
+    cells.push({ slotKey, day: day.key, time, status, reason: status === 'overlap' ? 'Mutually available' : undefined });
+  }
+  return { cells, overlappingSlots };
 }
 
 export function getViewerProfileSkills(account: DemoAccount): { teach: string[]; want: string[] } {
@@ -235,23 +269,23 @@ export function computeCompatibility({
   return { score, levelLabel, factors, overlappingSlots };
 }
 
-export function isStudentAvailableNow(student: Student, allSessions: SessionRecord[]): {
+export function isStudentAvailableNow(student: Student, allSessions: SessionRecord[], requestedDuration?: number, now = Date.now()): {
   available: boolean;
   reason: string;
+  nextAt?: number;
+  timeZone?: string;
 } {
-  if (!student.online) {
-    return { available: false, reason: 'Offline right now' };
-  }
-  const activeWithTutor = allSessions.some(
-    (s) =>
-      (s.tutorId === student.id || s.learnerId === student.id) &&
-      (s.status === 'Confirmed' || s.status === 'Pending') &&
-      s.isImmediate
-  );
-  if (activeWithTutor) {
-    return { available: false, reason: 'Currently in an immediate session' };
-  }
-  return { available: true, reason: 'Online & free for 15–30 min help' };
+  const { zone, slots, durations } = studentSchedule(student);
+  if (!validTimeZone(zone) || !slots.length || !durations.length) return { available: false, reason: 'Availability not provided' };
+  if (allSessions.some(s => s.isImmediate && !s.startsAt && (s.status === 'Confirmed' || s.status === 'Pending') &&
+    (s.tutorId === student.id || s.learnerId === student.id)))
+    return { available: false, reason: 'A legacy immediate session needs review', timeZone: zone };
+  const duration = requestedDuration ?? Math.min(...durations);
+  if (!durations.includes(duration)) return { available: false, reason: 'Duration unavailable', timeZone: zone };
+  const nextAt = nextFreeWindow(weeklyWindows(slots, zone, now), allSessions, student.id, now, duration);
+  if (nextAt === null) return { available: false, reason: 'No upcoming free slot', timeZone: zone };
+  const available = nextAt <= now;
+  return { available, nextAt, timeZone: zone, reason: available ? `Free for ${duration} min · ${zone}` : `Next: ${formatZoned(nextAt, zone)} · ${zone}` };
 }
 
 export function getLocalTimezoneLabel(): string {

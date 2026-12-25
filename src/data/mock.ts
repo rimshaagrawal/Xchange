@@ -24,6 +24,9 @@ export type Student = {
   verified: boolean;
   accent: 'cream' | 'pink' | 'cola';
   online?: boolean;
+  timeZone?: string;
+  weeklySlots?: string[];
+  sessionDurations?: (15 | 30 | 60)[];
 };
 
 export type Session = {

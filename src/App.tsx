@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppSelect } from '@/ui/AppSelect';
-import { SoundToggle } from '@/audio/SoundContext';
+import { WorldSettingsButton } from '@/world/WorldSettings';
+import { LocalClock } from '@/world/LocalClock';
+import { useWorldProfile, WorldProfileEditor, PublicWorldProfile } from '@/world/UserWorldProfile';
+import { formatZoned, nextSlotInstant, sessionDisplay } from '@/world/timezone';
 import { playSound } from '@/audio/soundManager';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
@@ -46,8 +49,8 @@ import {
 } from '@/lib/ics';
 import {
   computeCompatibility,
-  computeOverlappingCalendar,
-  formatSlotDisplay,
+  computeZonedCalendar,
+  studentSchedule,
   getLocalTimezoneLabel,
   GOOGLE_REQUIRED_SCOPES,
   isGoogleOAuthConfigured,
@@ -153,7 +156,7 @@ type LandingAuthMode = 'login' | 'signup';
 function LandingNav({ onAuth }: { onAuth?: (mode: LandingAuthMode) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return <nav className="landing-nav"><Logo /><div className="landing-links"><button onClick={() => go('/how-it-works')}>How it works</button><button onClick={() => go('/explore')}>Explore skills</button><button onClick={() => go('/communities')}>Communities</button><button onClick={() => go('/how-it-works#safety')}>About</button></div><div className="landing-nav-actions"><button className="text-button" onClick={() => onAuth ? onAuth('login') : go('/login')}>Log in</button><Button size="sm" onClick={() => onAuth ? onAuth('signup') : go('/signup')}>Get started <ArrowRight size={15} /></Button></div>
-    <SoundToggle />
+    <WorldSettingsButton />
     <button className="mobile-menu" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button>
     {menuOpen && <div className="public-mobile-links">{[
       ['How it works', '/how-it-works'], ['Explore skills', '/explore'], ['Communities', '/communities'],
@@ -311,7 +314,7 @@ function AppHeader({
         <form className="header-search" onSubmit={(event) => { event.preventDefault(); go('/explore?q=' + encodeURIComponent(search.trim())); }}>
           <Search size={16} /><input aria-label="Search skills and players" placeholder="Search players, skills..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </form>
-        <SoundToggle />
+        <WorldSettingsButton />
         <button className="header-icon" onClick={() => go('/notifications')} aria-label="Notifications"><Bell size={18} /><span className="notification-dot" /></button>
         <button ref={accountTrigger} className="header-avatar" onClick={() => setOpen(!open)} aria-label="Account menu" aria-expanded={open} aria-controls={open ? 'account-dropdown' : undefined}>
           <Avatar initials={account.initials} tone={account.accent} size="sm" />
@@ -542,6 +545,8 @@ function RequestModal({
   prefill?: BookingPrefill;
   onClose: () => void;
 }) {
+  const { profile: worldProfile, slots: savedWorldSlots } = useWorldProfile();
+  const timezoneLabel = worldProfile.time_zone;
   const [created, setCreated] = useState<SessionRecord | null>(null);
   const [selectedSkill, setSelectedSkill] = useState(
     prefill?.skill && student.skills.includes(prefill.skill) ? prefill.skill : student.skills[0]
@@ -555,10 +560,9 @@ function RequestModal({
   const [meetRequested, setMeetRequested] = useState(false);
   const [error, setError] = useState('');
 
-  const viewerSlots = useMemo(() => loadAvailability(), []);
+  const viewerSlots = useMemo(() => savedWorldSlots ?? loadAvailability(), [savedWorldSlots]);
   const busySlots = useMemo(() => getImportedBusySlotSet(), []);
   const allSessions = useMemo(() => listAllSessions(), []);
-  const timezoneLabel = useMemo(() => getLocalTimezoneLabel(), []);
   const gcalState = useMemo(() => loadGoogleCalendarState(), []);
 
   const compatibility = useMemo(
@@ -574,14 +578,16 @@ function RequestModal({
 
   const overlap = useMemo(
     () =>
-      computeOverlappingCalendar({
+      computeZonedCalendar({
         student,
         viewerSlots,
         viewerBusySlots: busySlots,
         allSessions,
         durationMinutes: duration,
+        viewerZone: timezoneLabel,
+        viewerId: account.id,
       }),
-    [student, viewerSlots, busySlots, allSessions, duration]
+    [student, viewerSlots, busySlots, allSessions, duration, timezoneLabel, account.id]
   );
 
   const [selectedSlot, setSelectedSlot] = useState<string>(() => overlap.overlappingSlots[0] || '');
@@ -600,10 +606,11 @@ function RequestModal({
   const hasActiveStreak = Boolean(buddyContract?.streakActive);
   const streakBonusPoints = hasActiveStreak ? Math.round(estimatedPoints * 0.1) : 0;
   const isSelf = account.id === student.id;
+  const selectedInstant = selectedSlot ? nextSlotInstant(selectedSlot, timezoneLabel) : null;
   const slotDisplay = prefill?.immediate
     ? { date: 'Today, Now', time: `Starts immediately (${duration} min)` }
-    : selectedSlot
-      ? formatSlotDisplay(selectedSlot, duration)
+    : selectedInstant !== null
+      ? { date: formatZoned(selectedInstant, timezoneLabel), time: `${duration} minutes · ${timezoneLabel}` }
       : null;
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -628,6 +635,10 @@ function RequestModal({
       setError('Please pick a mutually available overlapping time slot on the calendar.');
       return;
     }
+    if (!prefill?.immediate && selectedInstant === null) {
+      setError('This time is unavailable in your time zone. Choose another slot.');
+      return;
+    }
     setError('');
     const result = createSessionRequest(
       {
@@ -639,6 +650,10 @@ function RequestModal({
         goalDescription,
         bookingNote,
         slotKey: prefill?.immediate ? undefined : selectedSlot,
+        startsAt: prefill?.immediate || selectedInstant === null ? undefined : new Date(selectedInstant).toISOString(),
+        timeZone: timezoneLabel,
+        tutorTimeZone: studentSchedule(student).zone || undefined,
+        viewerSlots,
         mode,
         isImmediate: prefill?.immediate,
         meetRequested: mode === 'Online' && meetRequested,
@@ -826,6 +841,9 @@ function RequestModal({
                   if (error) setError('');
                 }}
               />
+              {selectedInstant !== null && studentSchedule(student).zone && <p className="form-inline-banner">
+                <Info size={14} /> Next occurrence · {formatZoned(selectedInstant, timezoneLabel)} your time · {formatZoned(selectedInstant, studentSchedule(student).zone)} tutor time ({studentSchedule(student).zone})
+              </p>}
               {overlap.overlappingSlots.length === 0 && (
                 <p className="form-inline-banner">
                   <Info size={14} />
@@ -945,7 +963,7 @@ function Dashboard({
         <div className="world-hero-art" aria-hidden="true" />
         <div className="world-hero-copy">
           <div className="world-eyebrow"><span className="world-live-dot" /> WORLD SPAWN <span className="world-divider">/</span> PLAYER BASE</div>
-          <h1>Welcome back, {firstName}.</h1>
+          <LocalClock name={firstName} />
           <p>Your tutoring and learning sessions are all in one place.</p>
           <Button onClick={() => go('/sessions')}>
             View my sessions <ArrowRight size={16} />
@@ -1166,6 +1184,8 @@ function SessionCard({
   recapId?: string;
   showPendingDetails?: boolean;
 }) {
+  const { profile: worldProfile } = useWorldProfile();
+  const display = sessionDisplay(session, worldProfile.time_zone);
   const isTutor = session.tutorId === account.id;
   const partnerName = isTutor ? session.learnerName : session.tutor;
   const partnerInitials = isTutor ? session.learnerInitials : session.initials;
@@ -1180,8 +1200,8 @@ function SessionCard({
     <Card className={`session-card ${showPendingDetails || showCompletedBar ? 'session-card-expanded' : ''}`}>
       <div className="session-card-main">
         <div className="date-block">
-          <strong>{session.date.split(',')[0]}</strong>
-          <span>{session.date.split(',')[1] || `${session.durationMinutes} min`}</span>
+          <strong>{display.date.split(',')[0]}</strong>
+          <span>{display.date.split(',')[1] || `${session.durationMinutes} min`}</span>
         </div>
         <div className="session-info">
           <div className="session-title">
@@ -1201,7 +1221,7 @@ function SessionCard({
             <span>{session.topic}</span>
           </div>
           <div className="session-detail">
-            <span><Clock3 size={14} /> {session.time}</span>
+            <span><Clock3 size={14} /> {display.time}</span>
             <span>{session.mode === 'Online' ? <Laptop size={14} /> : <MapPin size={14} />} {session.location}</span>
           </div>
         </div>
@@ -1324,10 +1344,16 @@ function Matches({
   onStartContract: (student: Student) => void;
   onRequest: (student: Student, prefill?: BookingPrefill) => void;
 }) {
+  const { slots: savedWorldSlots } = useWorldProfile();
   const [filter, setFilter] = useState<'Recommended' | 'Highest rated' | 'Available now'>('Recommended');
   const [showOrbit, setShowOrbit] = useState(false);
   const [onlyAvailableNow, setOnlyAvailableNow] = useState(false);
-  const viewerSlots = useMemo(() => loadAvailability(), []);
+  const [minute, setMinute] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinute(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const viewerSlots = useMemo(() => savedWorldSlots ?? loadAvailability(), [savedWorldSlots]);
 
   const enriched = useMemo(() => {
     return students
@@ -1340,14 +1366,14 @@ function Matches({
           viewerSlots,
           allSessions: sessions,
         }),
-        nowStatus: isStudentAvailableNow(student, sessions),
+        nowStatus: isStudentAvailableNow(student, sessions, 15, minute),
       }));
-  }, [account, viewerSlots, sessions]);
+  }, [account, viewerSlots, sessions, minute]);
 
   const filtered = useMemo(() => {
     const base =
       filter === 'Available now' || onlyAvailableNow
-        ? enriched.filter((item) => item.nowStatus.available)
+        ? enriched.filter((item) => item.nowStatus.available && item.compat.factors.some(f => f.label === 'Skill match' && f.matched))
         : enriched;
     if (filter === 'Highest rated') {
       return [...base].sort((a, b) => b.student.rating - a.student.rating);
@@ -1355,7 +1381,7 @@ function Matches({
     return [...base].sort((a, b) => b.compat.score - a.compat.score);
   }, [enriched, filter, onlyAvailableNow]);
 
-  const availableNowCount = enriched.filter((item) => item.nowStatus.available).length;
+  const availableNowCount = enriched.filter((item) => item.nowStatus.available && item.compat.factors.some(f => f.label === 'Skill match' && f.matched)).length;
 
   return (
     <>
@@ -1434,7 +1460,7 @@ function Matches({
               <div className="match-card-wrap" key={student.id}>
                 <div className="match-score">
                   <Sparkles size={13} /> {compat.score}% match
-                  {nowStatus.available && <span className="now-dot" title="Online & free now"> · Now</span>}
+                  {nowStatus.available && <span className="now-dot" title="Free for 15 minutes"> · Now</span>}
                 </div>
                 <StudentCard
                   student={student}
@@ -1457,6 +1483,7 @@ function Matches({
                   onView={() => go(`/profile/${student.id}`)}
                 />
                 <div className="match-reason">
+                  <small>{nowStatus.reason}</small>
                   <div className="match-reason-factors">
                     {compat.factors.map((f) => (
                       <span key={f.label} className={f.matched ? 'matched' : ''}>
@@ -1619,6 +1646,7 @@ function SessionsPage({
   recaps: SessionRecap[];
   onRebook: (session: SessionRecord) => void;
 }) {
+  const { slots: savedWorldSlots, saveWeeklySlots } = useWorldProfile();
   const initialParam = new URLSearchParams(window.location.search).get('tab');
   const initialTab =
     initialParam === 'availability'
@@ -1629,6 +1657,10 @@ function SessionsPage({
   const [tab, setTab] = useState(initialTab);
   const [selectedSlots, setSelectedSlots] = useState<string[]>(() => loadAvailability());
   const [dirtySlots, setDirtySlots] = useState(false);
+  const [savingAvailability, setSavingAvailability] = useState(false);
+  useEffect(() => {
+    if (savedWorldSlots && !dirtySlots) setSelectedSlots(savedWorldSlots);
+  }, [savedWorldSlots, dirtySlots]);
   const [importedBusyEvents, setImportedBusyEvents] = useState<ImportedBusyEvent[]>(() => loadImportedBusyEvents());
   const [icsPreview, setIcsPreview] = useState<{
     fileName: string;
@@ -1674,12 +1706,21 @@ function SessionsPage({
     setSelectedSlots(next);
     try {
       localStorage.setItem(AVAILABILITY_STORAGE_KEY, JSON.stringify(next));
-      setDirtySlots(false);
+      setDirtySlots(true);
     } catch {
       setFeedback('Could not save availability in this browser.');
       return;
     }
     if (message) setFeedback(message);
+  };
+  const syncAvailability = async () => {
+    setSavingAvailability(true);
+    try {
+      const error = await saveWeeklySlots(selectedSlots);
+      if (error) { setFeedback(error); return; }
+      try { localStorage.setItem(AVAILABILITY_STORAGE_KEY, JSON.stringify(selectedSlots)); } catch { /* Remote save may still succeed. */ }
+      setDirtySlots(false); setFeedback('Availability saved.');
+    } finally { setSavingAvailability(false); }
   };
   const toggleSlot = (slotKey: string) => {
     if (busySlotSet.has(slotKey)) {
@@ -1872,7 +1913,8 @@ function SessionsPage({
               type="button"
               variant={dirtySlots ? 'primary' : 'outline'}
               size="sm"
-              onClick={() => saveSlots(selectedSlots, `Saved ${selectedSlots.length} available ${selectedSlots.length === 1 ? 'slot' : 'slots'}.`)}
+              disabled={savingAvailability}
+              onClick={() => void syncAvailability()}
             >
               <Check size={14} /> Save availability
             </Button>
@@ -1997,6 +2039,7 @@ function SessionDetails({
   const [copiedMeet, setCopiedMeet] = useState(false);
   const [showNoShowModal, setShowNoShowModal] = useState(false);
   const parsedId = Number(sessionId);
+  const { profile: worldProfile } = useWorldProfile();
   const session = Number.isFinite(parsedId) ? getSessionById(parsedId) : null;
 
   if (!session) {
@@ -2028,6 +2071,7 @@ function SessionDetails({
     );
   }
 
+  const display = sessionDisplay(session, worldProfile.time_zone);
   const isTutor = session.tutorId === account.id;
   const partnerName = isTutor ? session.learnerName : session.tutor;
   const partnerInitials = isTutor ? session.learnerInitials : session.initials;
@@ -2062,7 +2106,7 @@ function SessionDetails({
         <div>
           <Badge tone={badgeTone} dot>{session.status} session</Badge>
           <h1>{session.skill}</h1>
-          <p>{session.date} · {session.time} · {session.durationMinutes} min</p>
+          <p>{display.date} · {display.time} · {session.durationMinutes} min</p>
         </div>
         <div className="detail-head-actions">
           {session.status === 'Pending' && isTutor ? (
@@ -2137,7 +2181,7 @@ function SessionDetails({
           <Card className="session-overview">
             <div className="overview-row">
               <div className="overview-icon"><Calendar size={18} /></div>
-              <div><span>Date & time</span><strong>{session.date} · {session.time}</strong><small>{session.durationMinutes} minute session</small></div>
+              <div><span>Date & time</span><strong>{display.date} · {display.time}</strong><small>{session.durationMinutes} minute session</small></div>
             </div>
             <div className="overview-row">
               <div className="overview-icon"><MapPin size={18} /></div>
@@ -4141,7 +4185,7 @@ function Profile({
   const partnerContract = !own ? contracts.find((item) => item.partnerId === String(student.id)) : undefined;
   const ownActiveStreaks = own ? contracts.filter((item) => item.streakActive).length : 0;
   const ownAvailability = useMemo(() => own ? formatAvailabilitySummary(loadAvailability()) : null, [own]);
-  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <><FavoriteButton active={isFavorite(student.id)} label={student.name} onToggle={() => onToggleFavorite(student)} /><Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button></>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. I tutor React and data structures, and I am learning design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><IntroVideoCard studentId={student.id} name={student.name} own={own} /><Card className="skills-profile-card"><div className="card-heading"><h3>Courses & skills</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span><Badge tone="cream">Tutoring</Badge> {own ? 'Courses you tutor' : `Courses ${student.name.split(' ')[0]} tutors`}</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span><Badge tone="pink">Learning</Badge> {own ? 'Courses you are learning' : `Courses ${student.name.split(' ')[0]} is learning`}</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><SkillEndorsementsCard studentId={student.id} skills={student.skills} own={own} /><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><StudentTrustSafetyCard /><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View all sessions <ArrowRight size={15} /></Button></div></div></>;
+  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <><FavoriteButton active={isFavorite(student.id)} label={student.name} onToggle={() => onToggleFavorite(student)} /><Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button></>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. I tutor React and data structures, and I am learning design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><IntroVideoCard studentId={student.id} name={student.name} own={own} /><Card className="skills-profile-card"><div className="card-heading"><h3>Courses & skills</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span><Badge tone="cream">Tutoring</Badge> {own ? 'Courses you tutor' : `Courses ${student.name.split(' ')[0]} tutors`}</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span><Badge tone="pink">Learning</Badge> {own ? 'Courses you are learning' : `Courses ${student.name.split(' ')[0]} is learning`}</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><SkillEndorsementsCard studentId={student.id} skills={student.skills} own={own} /><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><StudentTrustSafetyCard /><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View all sessions <ArrowRight size={15} /></Button></div></div>{own && <WorldProfileEditor />}</>;
 }
 
 function Messages() {
@@ -4595,6 +4639,9 @@ function WorkspaceApp() {
     : path === '/leaderboard' ? <Leaderboard />
     : path === '/notifications' ? <NotificationsPage />
     : path === '/settings' ? <SettingsPage />
+    : /^\/profile\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path) ? (
+      <PublicWorldProfile id={path.split('/')[2]} onBack={() => go('/profile')} />
+    )
     : path.startsWith('/profile/') ? (
       <Profile
         id={path.split('/')[2]}

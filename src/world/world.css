@@ -1,0 +1,79 @@
+.world-pixel-background { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; image-rendering: pixelated; }
+.world-content { position: relative; z-index: 1; }
+.world-content .app-shell, .world-content .public-shell { background-color: transparent; }
+.world-settings-trigger, .world-settings-heading button {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--soft); color: var(--charcoal);
+}
+.world-settings-trigger:hover, .world-settings-heading button:hover { border-color: var(--forest); }
+.world-settings-panel {
+  position: fixed; z-index: 1000; width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain;
+  background: var(--white); color: var(--charcoal); border: 1px solid var(--line); border-radius: 9px;
+  box-shadow: 0 8px 24px #251d2033, 0 3px 0 #49332633; padding: 16px;
+}
+.world-settings-heading, .world-setting-row, .world-inline-actions, .world-city-search { display: flex; align-items: center; gap: 10px; }
+.world-settings-heading, .world-setting-row { justify-content: space-between; }
+.world-settings-heading strong { font: 400 16px var(--pixel); }
+.world-settings-heading button { width: 30px; height: 30px; }
+.world-settings-panel section { border-top: 1px solid var(--line); padding-top: 13px; margin-top: 13px; }
+.world-settings-panel h3 { font: 400 11px var(--pixel); margin-bottom: 10px; color: var(--forest); }
+.world-setting-row { font-size: 14px; }
+.world-setting-row input { accent-color: var(--forest); width: 18px; height: 18px; }
+.world-segments { display: flex; gap: 4px; margin-top: 9px; }
+.world-segments button, .world-city-search button {
+  flex: 1; border: 1px solid var(--line); background: var(--soft); color: var(--charcoal); padding: 7px; border-radius: 4px; font-size: 13px;
+}
+.world-segments button[aria-pressed=true] { background: var(--forest); color: #fff9e8; border-color: var(--forest); }
+.world-field { display: grid; gap: 5px; margin-top: 10px; font-size: 13px; }
+.world-field select, .world-city-search input { width: 100%; min-width: 0; color: var(--charcoal); background: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 7px; }
+.world-link { display: inline-flex; align-items: center; gap: 5px; color: var(--green); text-decoration: underline; font-size: 13px; margin: 7px 0; }
+.world-preview { position: relative; height: 100px; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; margin: 8px 0; }
+.world-pixel-preview { width: 100%; height: 100%; display: block; image-rendering: pixelated; pointer-events: none; }
+.world-preview span { position: absolute; bottom: 5px; left: 5px; background: #263729; color: #fff9e8; border-radius: 3px; padding: 3px 6px; font-size: 11px; }
+.world-weather-info { display: grid; gap: 3px; font-size: 13px; margin: 8px 0; }
+.world-weather-info small, .world-help, .world-attribution { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.world-city-search { margin: 5px 0; }.world-city-search button { flex: 0 0 auto; }
+.world-city-result { display: block; text-align: left; width: 100%; padding: 7px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.world-attribution { display: block; margin-top: 8px; }.world-attribution a { text-decoration: underline; }
+.world-clock { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.world-profile-form { display: grid; gap: 12px; padding: 20px; margin-top: 18px; max-width: 640px; }
+.world-profile-field { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.world-profile-field label:first-child { flex: 1; min-width: 150px; }
+.world-profile-field input:not([type=checkbox]), .world-profile-form > .world-field input {
+  background: var(--soft); color: var(--charcoal); border: 1px solid var(--line); border-radius: 5px; padding: 8px;
+}
+.world-profile-field input[type=checkbox] { accent-color: var(--forest); }
+@media (max-width: 480px) { .world-settings-panel { right: 8px !important; } }
+
+/* Dark forest and stone surfaces retain the existing emerald and amethyst accents. */
+:root[data-theme=dark] {
+  color-scheme: dark; --forest: #456e43; --grass: #83ae59; --oak: #493326; --stone: #788277;
+  --parchment: #30392e; --emerald: #74bb83; --amethyst: #ad8bda; --cola: #c5dbb6;
+  --cream: #3a4031; --pink: #453751; --charcoal: #ececdb; --white: #293329;
+  --line: #505b49; --muted: #bbc6b1; --soft: #333d30; --green: #a6d295;
+  background: #20271f; color: var(--charcoal);
+}
+:root[data-theme=dark] body { background: #20271f; }
+:root[data-theme=dark] .app-shell, :root[data-theme=dark] .public-shell, :root[data-theme=dark] .auth-shell { background-color: #222b21; }
+:root[data-theme=dark] .app-header, :root[data-theme=dark] .landing-nav, :root[data-theme=dark] .account-menu,
+:root[data-theme=dark] .modal, :root[data-theme=dark] .modal-card, :root[data-theme=dark] .settings-nav,
+:root[data-theme=dark] .card, :root[data-theme=dark] .testimonial, :root[data-theme=dark] .world-hero,
+:root[data-theme=dark] .profile-page-head, :root[data-theme=dark] .auth-card {
+  background-color: var(--white); border-color: var(--line); color: var(--charcoal); box-shadow: 0 2px 0 #1118;
+}
+:root[data-theme=dark] h1, :root[data-theme=dark] h2, :root[data-theme=dark] h3,
+:root[data-theme=dark] .page-title-row h1, :root[data-theme=dark] .section-heading h2,
+:root[data-theme=dark] .card-heading h3, :root[data-theme=dark] .student-name,
+:root[data-theme=dark] .world-hero-copy, :root[data-theme=dark] .brand-mark { color: var(--charcoal); }
+:root[data-theme=dark] .button-outline, :root[data-theme=dark] .button-ghost,
+:root[data-theme=dark] .header-search, :root[data-theme=dark] .field-input,
+:root[data-theme=dark] .form-input, :root[data-theme=dark] .world-setting-row {
+  background-color: var(--soft); color: var(--charcoal); border-color: var(--line);
+}
+:root[data-theme=dark] input:not([type=checkbox]):not([type=radio]), :root[data-theme=dark] textarea, :root[data-theme=dark] select {
+  background-color: var(--soft); color: var(--charcoal); border-color: var(--line);
+}
+:root[data-theme=dark] .button-primary { background: #456e43; color: #fff9e8; }
+:root[data-theme=dark] .button-soft { background: #49395b; color: #eddefe; border-color: #806798; }
+:root[data-theme=dark] .world-settings-panel h3 { color: var(--green); }

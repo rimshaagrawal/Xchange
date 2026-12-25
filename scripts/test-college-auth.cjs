@@ -87,14 +87,19 @@ test('verified identity remains usable for local matching and booking', () => {
   const store = load('src/lib/store.ts', { '@/data/mock': mock, '@/lib/types': types });
   const calendar = {
     CALENDAR_DAYS: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(key => ({ key, label: key })),
-    CALENDAR_SLOTS: ['6:00 PM']
+    CALENDAR_SLOTS: ['6:00 PM'], loadAvailability: () => ['Mon|6:00 PM']
   };
+  const timezone = load('src/world/timezone.ts', {});
+  const availability = load('src/world/availability.ts', { './timezone': timezone });
+  const ics = { getImportedBusySlotSet: () => new Set() };
   const scheduling = load('src/lib/scheduling.ts', {
-    '@/components': calendar, '@/data/mock': mock, '@/lib/ics': { getImportedBusySlotSet: () => new Set() }
+    '@/components': calendar, '@/data/mock': mock, '@/lib/ics': ics,
+    '@/world/timezone': timezone, '@/world/availability': availability
   });
   const api = load('src/lib/api.ts', {
     '@/data/mock': mock, '@/lib/store': store, '@/lib/scheduling': scheduling,
-    '@/lib/supabase': { supabase: client }
+    '@/lib/supabase': { supabase: client }, '@/world/timezone': timezone, '@/world/availability': availability,
+    '@/components': calendar, '@/lib/ics': ics
   });
   const { workspaceAccount } = load('src/auth/workspaceAccount.ts', { '@/lib/store': store });
   const account = workspaceAccount({ id: '12345678-1234-1234-1234-123456789abc',
@@ -105,7 +110,8 @@ test('verified identity remains usable for local matching and booking', () => {
   assert.ok(match.score >= 35 && match.score <= 99);
   storage.set(store.STORAGE_KEYS.sessions, '[]');
   const input = { tutorId: student.id, skill: student.skills[0], durationMinutes: 30,
-    topic: 'Practice', learningGoal: 'Practice a skill', isImmediate: true };
+    topic: 'Practice', learningGoal: 'Practice a skill', slotKey: 'Mon|6:00 PM', timeZone: 'Asia/Kolkata',
+    startsAt: new Date(timezone.nextSlotInstant('Mon|6:00 PM', 'Asia/Kolkata')).toISOString() };
   const result = api.createSessionRequest(input, account);
   assert.equal(result.ok, true);
   assert.equal(result.session.learnerId, account.id);

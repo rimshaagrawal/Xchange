@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "test:auth": "node --test scripts/test-college-auth.cjs",
-    "test:sounds": "node --test scripts/test-sounds.cjs"
+    "test:sounds": "node --test scripts/test-sounds.cjs",
+    "test:overworld": "node --test scripts/test-overworld.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",

@@ -1,7 +1,9 @@
+import 'dotenv/config';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import cors from 'cors';
 import { fileURLToPath } from 'node:url';
+import { createWorldWeatherRouter } from './server/world-weather.mjs';
 
 const supabase = process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY
   ? createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
@@ -13,6 +15,7 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
+app.use(createWorldWeatherRouter());
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

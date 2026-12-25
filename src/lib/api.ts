@@ -12,7 +12,12 @@ import {
   saveStreaksToStore,
 } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { formatSlotDisplay, getSessionSlotKeyFromRecord, loadGoogleCalendarState } from '@/lib/scheduling';
+import { formatSlotDisplay, getSessionSlotKeyFromRecord, loadGoogleCalendarState, isStudentAvailableNow, studentSchedule } from '@/lib/scheduling';
+import { hasWindow, sessionConflict, weeklyWindows } from '@/world/availability';
+import { formatZoned, validTimeZone } from '@/world/timezone';
+import { nextSlotInstant } from '@/world/timezone';
+import { loadAvailability } from '@/components';
+import { getImportedBusySlotSet } from '@/lib/ics';
 import type {
   CreateSessionInput,
   DemoAccount,
@@ -109,12 +114,31 @@ export function createSessionRequest(
 
   const all = loadSessionsFromStore();
 
+  const start = input.isImmediate ? Date.now() : input.startsAt ? Date.parse(input.startsAt) : NaN;
+  if (input.startsAt && (!Number.isFinite(start) || start <= Date.now()))
+    return { ok: false, error: 'That session time has passed or is invalid. Choose another slot.' };
+  if (input.timeZone && !validTimeZone(input.timeZone)) return { ok: false, error: 'Invalid session time zone.' };
+  if (input.isImmediate && (!isStudentAvailableNow(tutor, all, input.durationMinutes).available ||
+    !studentSchedule(tutor).durations.includes(input.durationMinutes)))
+    return { ok: false, error: 'The tutor is not currently available for this duration.' };
+  if (!input.isImmediate && Number.isFinite(start)) {
+    if (!input.slotKey || !input.timeZone || !(input.viewerSlots || loadAvailability()).includes(input.slotKey) ||
+      getImportedBusySlotSet().has(input.slotKey) || nextSlotInstant(input.slotKey, input.timeZone) !== start)
+      return { ok: false, error: 'Your selected time is no longer available.' };
+    const schedule = studentSchedule(tutor);
+    if (!schedule.durations.includes(input.durationMinutes) ||
+      !hasWindow(weeklyWindows(schedule.slots, schedule.zone, start), start, input.durationMinutes))
+      return { ok: false, error: 'The tutor is unavailable at that time.' };
+  }
+  if (Number.isFinite(start) && sessionConflict(all, [tutor.id, learner.id], start, input.durationMinutes, input.slotKey))
+    return { ok: false, error: 'This time overlaps an existing session. Choose another slot.' };
   // Prevent double-booking on the same slot or duplicate immediate requests
   if (input.isImmediate) {
     const activeImmediate = all.find(
       (s) =>
         (s.status === 'Confirmed' || s.status === 'Pending') &&
         s.isImmediate &&
+        !s.startsAt &&
         (s.tutorId === tutor.id || s.learnerId === learner.id)
     );
     if (activeImmediate) {
@@ -123,7 +147,7 @@ export function createSessionRequest(
         error: `An immediate session with ${activeImmediate.tutor} is already active.`,
       };
     }
-  } else if (input.slotKey) {
+  } else if (input.slotKey && !Number.isFinite(start)) {
     const conflict = all.find((s) => {
       if (s.status === 'Cancelled' || s.status === 'Completed') return false;
       const existingSlot = getSessionSlotKeyFromRecord(s);
@@ -141,7 +165,10 @@ export function createSessionRequest(
   const estimatedPoints = Math.round((tutor.points * input.durationMinutes) / 60);
   const { date, time } = input.isImmediate
     ? { date: 'Today, Now', time: `Starts immediately (${input.durationMinutes} min)` }
-    : input.slotKey
+      : Number.isFinite(start) && input.timeZone
+        ? { date: new Intl.DateTimeFormat('en', { timeZone: input.timeZone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(start),
+          time: formatZoned(start, input.timeZone) }
+      : input.slotKey
       ? formatSlotDisplay(input.slotKey, input.durationMinutes)
       : buildTimeRange(tutor.availability, input.durationMinutes);
   const mode = input.mode || 'Campus';
@@ -177,6 +204,9 @@ export function createSessionRequest(
     goalDescription: input.goalDescription?.trim() || undefined,
     bookingNote: input.bookingNote?.trim() || undefined,
     slotKey: input.slotKey,
+    startsAt: Number.isFinite(start) ? new Date(start).toISOString() : undefined,
+    timeZone: input.timeZone,
+    tutorTimeZone: input.tutorTimeZone,
     isImmediate: input.isImmediate,
     meetRequested: input.meetRequested,
     meetStatus,
