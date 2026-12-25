@@ -443,7 +443,7 @@ function Explore({
   const filtered = students.filter((student) => (category === 'All skills' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.category === category)) && (level === 'All levels' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.level === level)) && `${student.name} ${student.skills.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
   return (
     <>
-      <div className="public-page">
+      <div className="public-page explore-page">
         <PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go(auth.verified || auth.demo ? '/profile' : '/signup')}>Share your skills <ArrowRight size={15} /></Button>} />
         <div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div>
         <div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div>

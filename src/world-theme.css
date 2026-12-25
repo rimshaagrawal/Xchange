@@ -357,6 +357,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .public-shell .featured-testimonial small { color: #e2ebd3; }
 .public-shell .testimonial .quote-mark { color: inherit; }
 .public-shell .cta-section { margin: clamp(24px, 4vw, 54px) auto; }
+.app-content .explore-page { max-width: none; margin: 0; padding: 0; }
+.app-content .explore-page .page-title-row { margin-bottom: 22px; }
 @media (max-width: 760px) {
   .public-shell .hero { padding: 30px 20px; }
   .public-shell .hero-art { height: 280px; margin-top: 16px; transform: none; }
