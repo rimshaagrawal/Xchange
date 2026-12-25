@@ -1,11 +1,11 @@
-const express = require('express');
-const { createClient } = require('@supabase/supabase-js');
-const cors = require('cors');
+import express from 'express';
+import { createClient } from '@supabase/supabase-js';
+import cors from 'cors';
+import { fileURLToPath } from 'node:url';
 
-const supabase = createClient(
-  process.env.VITE_SUPABASE_URL,
-  process.env.VITE_SUPABASE_ANON_KEY
-);
+const supabase = process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY
+  ? createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
+  : null;
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -17,6 +17,11 @@ app.use(express.urlencoded({ extended: false }));
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+app.use('/api', (req, res, next) => {
+  if (!supabase) return res.status(503).json({ error: 'Supabase is not configured.' });
+  next();
 });
 
 // Get all sessions
@@ -58,6 +63,13 @@ app.patch('/api/sessions/:id', async (req, res) => {
   const { data, error } = await supabase.from('sessions').update({ status }).eq('id', id);
   if (error) throw error;
   res.json({ data, success: true });
+});
+
+// Serve the Vite production build and support client-side routes.
+const distPath = fileURLToPath(new URL('./dist/', import.meta.url));
+app.use(express.static(distPath));
+app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
+  res.sendFile('index.html', { root: distPath });
 });
 
 // Start server
