@@ -9,7 +9,6 @@ import {
 import {
   LEARNING_GOAL_OPTIONS,
   type DemoAccount,
-  type DemoRole,
   type LearningGoalType,
   type SessionRecord,
   type SessionStatus,
@@ -27,8 +26,7 @@ import {
  */
 
 export const STORAGE_KEYS = {
-  sessions: 'xchange-sessions-v1',
-  demoRole: 'xchange-demo-role-v1',
+  sessions: 'xchange-sessions-v2',
   points: 'xchange-points',
   streaks: 'xchange-streaks',
   bounties: 'xchange-bounties',
@@ -36,9 +34,9 @@ export const STORAGE_KEYS = {
 
 export const DEFAULT_POINTS = 275;
 
-export const LEARNER_ACCOUNT: DemoAccount = {
+// One signed-in person can tutor some courses and learn other courses.
+export const CURRENT_ACCOUNT: DemoAccount = {
   id: 0,
-  role: 'learner',
   name: 'Jordan Davis',
   initials: 'JD',
   email: 'jordan@northbridge.edu',
@@ -46,26 +44,11 @@ export const LEARNER_ACCOUNT: DemoAccount = {
   year: '3rd year',
   college: 'Northbridge University',
   accent: 'cola',
+  teach: ['React & TypeScript', 'Data structures'],
+  want: ['Figma product design', 'Public speaking'],
 };
 
 const mayaMock = students.find((student) => student.id === 2) || students[0];
-
-export const TUTOR_ACCOUNT: DemoAccount = {
-  id: mayaMock.id,
-  role: 'tutor',
-  name: mayaMock.name,
-  initials: mayaMock.initials,
-  email: 'maya@northbridge.edu',
-  branch: mayaMock.branch,
-  year: mayaMock.year,
-  college: mayaMock.college,
-  accent: mayaMock.accent,
-};
-
-export const DEMO_ACCOUNTS: Record<DemoRole, DemoAccount> = {
-  learner: LEARNER_ACCOUNT,
-  tutor: TUTOR_ACCOUNT,
-};
 
 const VALID_GOALS = new Set<string>(LEARNING_GOAL_OPTIONS.map((item) => item.value));
 const VALID_STATUSES = new Set<string>(['Confirmed', 'Pending', 'Completed', 'Cancelled']);
@@ -129,9 +112,9 @@ function getInitialSessions(): SessionRecord[] {
 
     return {
       id: session.id,
-      learnerId: LEARNER_ACCOUNT.id,
-      learnerName: LEARNER_ACCOUNT.name,
-      learnerInitials: LEARNER_ACCOUNT.initials,
+      learnerId: CURRENT_ACCOUNT.id,
+      learnerName: CURRENT_ACCOUNT.name,
+      learnerInitials: CURRENT_ACCOUNT.initials,
       tutorId,
       tutor: session.tutor,
       initials: session.initials,
@@ -151,16 +134,15 @@ function getInitialSessions(): SessionRecord[] {
     };
   });
 
-  // Seed one pending request sent from Jordan (Learner) to Maya (Tutor)
-  // so both demo roles immediately see shared data on first load.
+  // Seed one pending request from Jordan to Maya so the learning side has a request.
   const incomingForMaya: SessionRecord = {
     id: 4,
-    learnerId: LEARNER_ACCOUNT.id,
-    learnerName: LEARNER_ACCOUNT.name,
-    learnerInitials: LEARNER_ACCOUNT.initials,
-    tutorId: TUTOR_ACCOUNT.id,
-    tutor: TUTOR_ACCOUNT.name,
-    initials: TUTOR_ACCOUNT.initials,
+    learnerId: CURRENT_ACCOUNT.id,
+    learnerName: CURRENT_ACCOUNT.name,
+    learnerInitials: CURRENT_ACCOUNT.initials,
+    tutorId: mayaMock.id,
+    tutor: mayaMock.name,
+    initials: mayaMock.initials,
     skill: 'Motion design',
     date: 'Fri, 20 Sep',
     time: '5:00 – 5:30 PM',
@@ -176,7 +158,53 @@ function getInitialSessions(): SessionRecord[] {
     createdAt: new Date(Date.now() - 3_600_000).toISOString(),
   };
 
-  return [...seededFromMock, incomingForMaya];
+  // Seed one confirmed session where Jordan is the tutor.
+  const tutoringSession: SessionRecord = {
+    id: 6,
+    learnerId: 4,
+    learnerName: 'Zoya Khan',
+    learnerInitials: 'ZK',
+    tutorId: CURRENT_ACCOUNT.id,
+    tutor: CURRENT_ACCOUNT.name,
+    initials: CURRENT_ACCOUNT.initials,
+    skill: 'React & TypeScript',
+    date: 'Tue, 17 Sep',
+    time: '6:00 – 7:00 PM',
+    durationMinutes: 60,
+    mode: 'Online',
+    points: 45,
+    status: 'Confirmed',
+    location: 'Google Meet',
+    learningGoal: 'Learn from scratch',
+    topic: 'Components, props, and state',
+    createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+  };
+
+  // Seed one pending request where Jordan is the tutor.
+  const incomingForJordan: SessionRecord = {
+    id: 7,
+    learnerId: mayaMock.id,
+    learnerName: mayaMock.name,
+    learnerInitials: mayaMock.initials,
+    tutorId: CURRENT_ACCOUNT.id,
+    tutor: CURRENT_ACCOUNT.name,
+    initials: CURRENT_ACCOUNT.initials,
+    skill: 'React & TypeScript',
+    date: 'Sat, 21 Sep',
+    time: '1:00 – 1:30 PM',
+    durationMinutes: 30,
+    mode: 'Campus',
+    points: 25,
+    status: 'Pending',
+    location: 'Library Room 3',
+    learningGoal: 'Clear a particular doubt',
+    topic: 'Why does my React list re-render on every keystroke?',
+    goalDescription: 'I want to keep a search input smooth and understand when memoising helps.',
+    bookingNote: 'I can bring my laptop with the component code.',
+    createdAt: new Date(Date.now() - 1_800_000).toISOString(),
+  };
+
+  return [...seededFromMock, incomingForMaya, tutoringSession, incomingForJordan];
 }
 
 function normalizeSession(raw: unknown): SessionRecord | null {
@@ -210,15 +238,15 @@ function normalizeSession(raw: unknown): SessionRecord | null {
     learnerId:
       typeof item.learnerId === 'number' && Number.isFinite(item.learnerId)
         ? item.learnerId
-        : LEARNER_ACCOUNT.id,
+        : CURRENT_ACCOUNT.id,
     learnerName:
       typeof item.learnerName === 'string' && item.learnerName.trim()
         ? item.learnerName.trim()
-        : LEARNER_ACCOUNT.name,
+        : CURRENT_ACCOUNT.name,
     learnerInitials:
       typeof item.learnerInitials === 'string' && item.learnerInitials.trim()
         ? item.learnerInitials.trim()
-        : LEARNER_ACCOUNT.initials,
+        : CURRENT_ACCOUNT.initials,
     tutorId,
     tutor,
     initials:
@@ -303,15 +331,6 @@ export function loadSessionsFromStore(): SessionRecord[] {
 
 export function saveSessionsToStore(nextSessions: SessionRecord[]): boolean {
   return safeWriteJSON(STORAGE_KEYS.sessions, nextSessions);
-}
-
-export function loadDemoRole(): DemoRole {
-  const raw = safeReadJSON<unknown>(STORAGE_KEYS.demoRole, 'learner');
-  return raw === 'tutor' ? 'tutor' : 'learner';
-}
-
-export function saveDemoRole(role: DemoRole): void {
-  safeWriteJSON(STORAGE_KEYS.demoRole, role);
 }
 
 export function resetAllDemoSessions(): SessionRecord[] {

@@ -87,8 +87,9 @@ App routes (inside the sidebar and header layout):
 - `/profile`, `/profile/:id` — Own and other student profiles.
 - `/admin` — Admin console.
 
-There are also demo role switches between a learner account (Jordan Davis) and a tutor
-account (Maya Shah). This lets one person test both sides of a session.
+There is one demo account, Jordan Davis. The same account can tutor some courses and
+learn other courses. The profile shows both groups in one place with "Tutoring" and
+"Learning" sections.
 
 ## Main features
 
@@ -180,7 +181,7 @@ StudyBuddyCard, StudyBuddyOrbitPicker, BountyCard, FavoriteButton.
 
 All state lives in the browser. There is no backend and no database in use yet. Keys used:
 
-- `xchange-sessions-v1`, `xchange-demo-role-v1`, `xchange-points`, `xchange-streaks`, `xchange-bounties`
+- `xchange-sessions-v2`, `xchange-points`, `xchange-streaks`, `xchange-bounties`
 - `xchange-quiz-topics`, `xchange-quiz-attempts`
 - `xchange-recaps`
 - `xchange-ics-busy-v1`

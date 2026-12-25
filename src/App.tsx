@@ -56,7 +56,6 @@ import {
   createBounty,
   createSessionRequest,
   getContractForPartner,
-  getCurrentRole,
   getDemoAccount,
   getPointsBalance,
   getSessionById,
@@ -70,7 +69,6 @@ import {
   solveBounty,
   startStudyBuddyContract,
   subscribeToDataChanges,
-  switchDemoRole,
   type CreateBountyInput,
 } from '@/lib/api';
 import {
@@ -88,7 +86,6 @@ import {
   type Attempt,
   type ConfidenceLevel,
   type DemoAccount,
-  type DemoRole,
   type LearningGoalType,
   type QuizAnswer,
   type QuizQuestionType,
@@ -158,41 +155,12 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
   return <div className="public-shell"><LandingNav />{children}<footer className="public-footer"><div><Logo light /><p>Peer learning, powered by campus.</p></div><div className="footer-links"><div><strong>Explore</strong><button onClick={() => go('/explore')}>Find a skill</button><button onClick={() => go('/communities')}>Communities</button></div><div><strong>Company</strong><button onClick={() => go('/how-it-works')}>How it works</button><button onClick={() => go('/how-it-works#safety')}>Trust & safety</button></div><div><strong>Get started</strong><button onClick={() => go('/signup')}>Create account</button><button onClick={() => go('/login')}>Log in</button></div></div><div className="footer-bottom"><span>© 2026 Xchange</span><span>Built for curious campuses</span></div></footer></div>;
 }
 
-function DemoRoleSwitcher({ role, onSwitch, compact = false }: { role: DemoRole; onSwitch: (next: DemoRole) => void; compact?: boolean }) {
-  return (
-    <div className={`demo-switcher ${compact ? 'compact' : ''}`} role="group" aria-label="Switch demo account">
-      <span className="demo-switcher-label">Workspace view</span>
-      <div className="demo-switcher-pills">
-        <button
-          type="button"
-          className={role === 'learner' ? 'active' : ''}
-          aria-pressed={role === 'learner'}
-          onClick={() => onSwitch('learner')}
-        >
-          <span>Learner</span>
-          <small>Learner</small>
-        </button>
-        <button
-          type="button"
-          className={role === 'tutor' ? 'active' : ''}
-          aria-pressed={role === 'tutor'}
-          onClick={() => onSwitch('tutor')}
-        >
-          <span>Tutor</span>
-          <small>Tutor</small>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function SidebarNavContent({
   path,
   account,
   pendingCount,
   favoritesCount,
   recapsCount,
-  onSwitchRole,
   onNavigate,
 }: {
   path: string;
@@ -200,7 +168,6 @@ function SidebarNavContent({
   pendingCount: number;
   favoritesCount: number;
   recapsCount: number;
-  onSwitchRole: (role: DemoRole) => void;
   onNavigate?: () => void;
 }) {
   const auth = useAuth();
@@ -237,13 +204,12 @@ function SidebarNavContent({
       </div>
       <div className="side-bottom">
       <div className="profile-mini">
-        <Avatar initials={account.initials} tone={account.role === 'learner' ? 'cream' : 'pink'} />
+        <Avatar initials={account.initials} tone={account.accent} />
         <div>
           <strong>{account.name}</strong>
-          <span>{account.role === 'learner' ? 'Learner' : 'Tutor'} · {account.year}</span>
+          <span>Tutor & learner · {account.year}</span>
         </div>
       </div>
-      <DemoRoleSwitcher role={account.role} onSwitch={(next) => { onSwitchRole(next); onNavigate?.(); }} />
         <div className="sidebar-level" title="100 XP per completed session">
           <WorldIcon name="crystal" size={24} />
           <div><strong>Level {learningProgress(listSessionsForAccount(account)).level}</strong>
@@ -269,19 +235,17 @@ function Sidebar({
   pendingCount,
   favoritesCount,
   recapsCount,
-  onSwitchRole,
 }: {
   path: string;
   account: DemoAccount;
   pendingCount: number;
   favoritesCount: number;
   recapsCount: number;
-  onSwitchRole: (role: DemoRole) => void;
 }) {
   return (
     <aside className="sidebar">
       <div className="side-logo"><Logo light /></div>
-      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} recapsCount={recapsCount} onSwitchRole={onSwitchRole} />
+      <SidebarNavContent path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} recapsCount={recapsCount} />
     </aside>
   );
 }
@@ -289,12 +253,10 @@ function Sidebar({
 function AppHeader({
   title,
   account,
-  onSwitchRole,
   onOpenMobileMenu,
 }: {
   title?: string;
   account: DemoAccount;
-  onSwitchRole: (role: DemoRole) => void;
   onOpenMobileMenu: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -315,16 +277,6 @@ function AppHeader({
         {title && <div className="header-context"><span>{title}</span></div>}
       </div>
       <div className="header-actions">
-        <button
-          type="button"
-          className="header-role-chip"
-          onClick={() => onSwitchRole(account.role === 'learner' ? 'tutor' : 'learner')}
-          title={`Switch to ${account.role === 'learner' ? 'Tutor' : 'Learner'} view`}
-        >
-          <span className="role-dot" />
-          <span>{account.name.split(' ')[0]} · {account.role === 'learner' ? 'Learner' : 'Tutor'}</span>
-          <RotateCcw size={12} />
-        </button>
         <form className="header-search" onSubmit={(event) => { event.preventDefault(); go('/explore?q=' + encodeURIComponent(search.trim())); }}>
           <Search size={16} /><input aria-label="Search skills and players" placeholder="Search players, skills..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </form>
@@ -342,9 +294,6 @@ function AppHeader({
                 <span>{account.email}</span>
               </div>
             </div>
-            <button onClick={() => { onSwitchRole(account.role === 'learner' ? 'tutor' : 'learner'); setOpen(false); }}>
-              <RotateCcw size={15} /> Switch to {account.role === 'learner' ? 'Tutor' : 'Learner'} view
-            </button>
             <button onClick={() => { go('/profile'); setOpen(false); }}><UserRound size={15} /> My profile</button>
             <button onClick={() => { go('/settings'); setOpen(false); }}><SettingsIcon size={15} /> Settings</button>
             <button className="danger-link" onClick={async () => {
@@ -366,7 +315,6 @@ function AppLayout({
   pendingCount,
   favoritesCount,
   recapsCount,
-  onSwitchRole,
   children,
   title,
 }: {
@@ -375,7 +323,6 @@ function AppLayout({
   pendingCount: number;
   favoritesCount: number;
   recapsCount: number;
-  onSwitchRole: (role: DemoRole) => void;
   children: React.ReactNode;
   title?: string;
 }) {
@@ -392,7 +339,7 @@ function AppLayout({
 
   return (
     <div className="app-shell">
-      <Sidebar path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} recapsCount={recapsCount} onSwitchRole={onSwitchRole} />
+      <Sidebar path={path} account={account} pendingCount={pendingCount} favoritesCount={favoritesCount} recapsCount={recapsCount} />
       {mobileMenuOpen && (
         <div className="mobile-drawer-backdrop" onMouseDown={() => setMobileMenuOpen(false)}>
           <aside className="mobile-drawer" onMouseDown={(event) => event.stopPropagation()} aria-label="Mobile navigation">
@@ -413,7 +360,6 @@ function AppLayout({
               pendingCount={pendingCount}
               favoritesCount={favoritesCount}
               recapsCount={recapsCount}
-              onSwitchRole={onSwitchRole}
               onNavigate={() => setMobileMenuOpen(false)}
             />
           </aside>
@@ -423,7 +369,6 @@ function AppLayout({
         <AppHeader
           title={title}
           account={account}
-          onSwitchRole={onSwitchRole}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
         <div className="app-content">{children}</div>
@@ -473,14 +418,12 @@ function ToastBanner({ toast, onDismiss }: { toast: ToastState | null; onDismiss
 
 function Explore({
   account,
-  onSwitchRole,
   isFavorite,
   onToggleFavorite,
   toast,
   onDismissToast,
 }: {
   account: DemoAccount;
-  onSwitchRole: (role: DemoRole) => void;
   isFavorite: (studentId: number) => boolean;
   onToggleFavorite: (student: Student) => void;
   toast: ToastState | null;
@@ -522,7 +465,7 @@ function Explore({
         </div>
         {filtered.length === 0 && <EmptyState title="No matches yet" description="Try a broader search or another skill category." action={<Button variant="outline" onClick={() => { setQuery(''); setCategory('All skills'); }}>Clear filters</Button>} />}
       </div>
-      {request && <RequestModal student={request} account={account} onSwitchRole={onSwitchRole} onClose={() => setRequest(null)} />}
+      {request && <RequestModal student={request} account={account} onClose={() => setRequest(null)} />}
       <ToastBanner toast={toast} onDismiss={onDismissToast} />
     </PublicLayout>
   );
@@ -547,13 +490,11 @@ function RequestModal({
   student,
   account,
   prefill,
-  onSwitchRole,
   onClose,
 }: {
   student: Student;
   account: DemoAccount;
   prefill?: BookingPrefill;
-  onSwitchRole?: (role: DemoRole) => void;
   onClose: () => void;
 }) {
   const [created, setCreated] = useState<SessionRecord | null>(null);
@@ -623,7 +564,7 @@ function RequestModal({
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (isSelf) {
-      setError('Switch to the learner demo view (Jordan Davis) to request a session with yourself.');
+      setError('You cannot request a session with yourself.');
       return;
     }
     if (!learningGoal) {
@@ -680,7 +621,7 @@ function RequestModal({
           <div className="success-icon"><Check size={24} /></div>
           <h3>You’re on their radar.</h3>
           <p>
-            Saved as a pending request for {student.name.split(' ')[0]}. Switch to the tutor view anytime to review and accept it.
+            Saved as a pending request for {student.name.split(' ')[0]}. It will show in your sessions until they reply.
           </p>
           <div className="booking-summary confirmed">
             <div><span>Skill</span><strong>{created.skill}</strong></div>
@@ -724,17 +665,6 @@ function RequestModal({
             </div>
           </div>
 
-          {isSelf && (
-            <div className="form-inline-banner">
-              <Info size={15} />
-              <span>You’re currently viewing as {account.name} (Tutor).</span>
-              {onSwitchRole && (
-                <button type="button" onClick={() => { onSwitchRole('learner'); setError(''); }}>
-                  Switch to Jordan
-                </button>
-              )}
-            </div>
-          )}
           <label className="field-label">What would you like to learn?</label>
           <select className="field" value={selectedSkill} onChange={(event) => setSelectedSkill(event.target.value)}>
             {student.skills.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
@@ -965,9 +895,9 @@ function Dashboard({
         <div className="world-hero-copy">
           <div className="world-eyebrow"><span className="world-live-dot" /> WORLD SPAWN <span className="world-divider">/</span> PLAYER BASE</div>
           <h1>Welcome back, {firstName}.</h1>
-          <p>{account.role === 'tutor' ? 'Your teaching quests and incoming requests await.' : 'Your learning world is ready to explore.'}</p>
-          <Button onClick={() => go(account.role === 'tutor' ? '/sessions?tab=pending' : '/matches')}>
-            {account.role === 'tutor' ? 'Review requests' : 'Find a match'} <ArrowRight size={16} />
+          <p>Your tutoring and learning sessions are all in one place.</p>
+          <Button onClick={() => go('/sessions')}>
+            View my sessions <ArrowRight size={16} />
           </Button>
         </div>
         <div className="world-hero-level" title="Learning XP is calculated from completed sessions, at 100 XP per session.">
@@ -1208,6 +1138,7 @@ function SessionCard({
             <Badge tone={session.status === 'Confirmed' ? 'pink' : session.status === 'Completed' ? 'white' : 'cream'}>
               {session.status}
             </Badge>
+            <Badge tone={isTutor ? 'cream' : 'pink'}>{isTutor ? 'Tutoring' : 'Learning'}</Badge>
             <Badge tone="cola">{session.learningGoal}</Badge>
           </div>
           <div className="session-person">
@@ -1829,11 +1760,7 @@ function SessionsPage({
       <PageTitle
         eyebrow="Your learning calendar"
         title="My sessions"
-        description={
-          account.role === 'tutor'
-            ? 'Review incoming learning goals, accept or decline requests, and manage your calendar.'
-            : 'Keep every swap in one calm, clear place.'
-        }
+        description="Keep your tutoring and learning swaps in one calm, clear place."
         action={
           <div className="session-page-actions">
             <Button variant="ghost" size="sm" onClick={() => { resetDemoSessions(); setFeedback('Demo sessions reset.'); setRequestError(''); }}>
@@ -4143,13 +4070,13 @@ function Profile({
   onRequest: (student: Student) => void;
 }) {
   const own = !id || id === 'me' || Number(id) === account.id;
-  const student = own
-    ? { id: account.id, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'College student', rating: 0, sessions: 0, points: pointsBalance, tier: 'Student', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: account.accent }
+  const student: Student = own
+    ? { id: account.id, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'Tutor & learner', rating: 4.8, sessions: 21, points: pointsBalance, tier: 'Trusted member', skills: account.teach, wants: account.want, availability: 'Tue, Thu · Evenings', verified: true, accent: account.accent }
     : students.find((item) => item.id === Number(id)) || students[0];
   const partnerContract = !own ? contracts.find((item) => item.partnerId === String(student.id)) : undefined;
   const ownActiveStreaks = own ? contracts.filter((item) => item.streakActive).length : 0;
   const ownAvailability = useMemo(() => own ? formatAvailabilitySummary(loadAvailability()) : null, [own]);
-  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && account.role === 'learner' && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <><FavoriteButton active={isFavorite(student.id)} label={student.name} onToggle={() => onToggleFavorite(student)} /><Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button></>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own && account.role === 'learner' ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. Currently learning how to give better design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><IntroVideoCard studentId={student.id} name={student.name} own={own} /><Card className="skills-profile-card"><div className="card-heading"><h3>Skills & learning goals</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span>Can teach</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span>Wants to learn</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><SkillEndorsementsCard studentId={student.id} skills={student.skills} own={own} /><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><StudentTrustSafetyCard /><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View learning history <ArrowRight size={15} /></Button></div></div></>;
+  return <><div className="profile-cover"><div className="profile-pattern" /></div><div className="profile-page-head"><Avatar initials={student.initials} tone={student.accent} size="xl" /><div><div className="profile-name-row"><h1>{student.name}</h1>{student.verified && <Badge tone="pink" dot>College verified</Badge>}{partnerContract?.streakActive && <Badge tone="cream" dot><Flame size={11} /> Streak +10%</Badge>}{own && ownActiveStreaks > 0 && <Badge tone="cream" dot><Flame size={11} /> {ownActiveStreaks} active {ownActiveStreaks === 1 ? 'streak' : 'streaks'}</Badge>}</div><p>{student.branch} · {student.year} · {student.college}</p><div className="profile-meta"><Stars rating={student.rating} /><span><Award size={14} /> {student.tier}</span><span><CalendarCheck size={14} /> {student.sessions} sessions</span>{own && <span><Coins size={14} /> {pointsBalance} pts</span>}</div></div><div className="profile-head-actions">{own ? <Button onClick={() => go('/settings')}><Edit3 size={15} /> Edit profile</Button> : <><FavoriteButton active={isFavorite(student.id)} label={student.name} onToggle={() => onToggleFavorite(student)} /><Button onClick={() => onRequest(student)}>Request session <ArrowRight size={15} /></Button></>}<button className="icon-button"><MoreHorizontal size={18} /></button></div></div><div className="profile-layout"><div><Card className="about-card"><div className="card-heading"><h3>About {own ? 'you' : student.name.split(' ')[0]}</h3><button><Edit3 size={15} /></button></div><p>{own ? 'I like making complex things feel simple, whether that is a frontend system or a study plan. I tutor React and data structures, and I am learning design feedback.' : student.role + '. ' + 'Always happy to share notes, examples, and the honest version of what worked.'}</p></Card><IntroVideoCard studentId={student.id} name={student.name} own={own} /><Card className="skills-profile-card"><div className="card-heading"><h3>Courses & skills</h3><button><Edit3 size={15} /></button></div><div className="profile-skill-section"><span><Badge tone="cream">Tutoring</Badge> {own ? 'Courses you tutor' : `Courses ${student.name.split(' ')[0]} tutors`}</span><div>{student.skills.map((skill) => <Badge key={skill} tone="cola">{skill}</Badge>)}</div></div><div className="profile-skill-section"><span><Badge tone="pink">Learning</Badge> {own ? 'Courses you are learning' : `Courses ${student.name.split(' ')[0]} is learning`}</span><div>{student.wants.map((skill) => <Badge key={skill} tone="pink">{skill}</Badge>)}</div></div></Card><SkillEndorsementsCard studentId={student.id} skills={student.skills} own={own} /><Card className="proof-card"><div className="card-heading"><h3>Proof of practice</h3><button><Plus size={15} /></button></div><div className="proof-links"><div><div className="proof-icon"><LinkIcon size={16} /></div><div><strong>{student.name.split(' ')[0].toLowerCase()}builds.dev</strong><span>Personal portfolio</span></div><ChevronRight size={15} /></div><div><div className="proof-icon"><FileText size={16} /></div><div><strong>{student.skills[0]} notes</strong><span>Shared resource</span></div><ChevronRight size={15} /></div></div></Card></div><div className="profile-side"><Card className="availability-card"><div className="card-heading"><span className="card-eyebrow">Availability</span>{own && <button className="profile-edit-link" onClick={() => go('/sessions?tab=availability')}>Edit</button>}</div><h3>{own && ownAvailability ? (ownAvailability.days.length ? `Available ${ownAvailability.summary}` : 'No weekly slots selected') : `Usually free ${student.availability}`}</h3><div className="availability-row">{(own && ownAvailability && ownAvailability.days.length ? ownAvailability.days : ['Tue', 'Thu', 'Sat']).map((day, idx, arr) => <span key={day} className="availability-day-group"><span>{day}</span>{idx < arr.length - 1 && <i />}</span>)}</div><small>Times shown in your campus timezone</small></Card><StudentTrustSafetyCard /><Card className="reliability-card"><div className="reliability-icon"><ShieldCheck size={18} /></div><div><span className="card-eyebrow">Reliability</span><strong>Excellent</strong><p>100% of sessions completed on time</p></div></Card><Button variant="soft" onClick={() => go('/sessions')} >View all sessions <ArrowRight size={15} /></Button></div></div></>;
 }
 
 function Messages() {
@@ -4350,7 +4277,6 @@ function Admin() {
 
 function WorkspaceApp() {
   const path = usePath();
-  const [role, setRole] = useState<DemoRole>(() => getCurrentRole());
   const [, setDataVersion] = useState(0);
   const [request, setRequest] = useState<Student | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -4359,7 +4285,6 @@ function WorkspaceApp() {
 
   useEffect(() => {
     return subscribeToDataChanges(() => {
-      setRole(getCurrentRole());
       setDataVersion((version) => version + 1);
     });
   }, []);
@@ -4400,16 +4325,12 @@ function WorkspaceApp() {
   };
 
   const auth = useAuth();
-  const account = auth.session ? workspaceAccount(auth.session.user, role) : getDemoAccount(role);
+  const account = auth.session ? workspaceAccount(auth.session.user) : getDemoAccount();
   const accountSessions = listSessionsForAccount(account);
   const pendingCount = accountSessions.filter((session) => session.status === 'Pending').length;
   const pointsBalance = getPointsBalance();
   const contracts = listStudyBuddyContracts();
   const bounties = listBounties();
-
-  const handleSwitchRole = (nextRole: DemoRole) => {
-    switchDemoRole(nextRole);
-  };
 
   const handleClaimBounty = (bountyId: string) => {
     const result = claimBounty(bountyId, account.name);
@@ -4497,7 +4418,6 @@ function WorkspaceApp() {
     return (
       <Explore
         account={account}
-        onSwitchRole={handleSwitchRole}
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
         toast={toast}
@@ -4638,7 +4558,6 @@ function WorkspaceApp() {
       pendingCount={pendingCount}
       favoritesCount={favorites.length}
       recapsCount={recaps.length}
-      onSwitchRole={handleSwitchRole}
       title={worldLabels[path] || navGroups.flatMap((group) => group.items).find((item) => path === item.path || path.startsWith(item.path + '/'))?.label || (isPublic ? undefined : 'Workspace')}
     >
       {content}
@@ -4647,7 +4566,6 @@ function WorkspaceApp() {
           student={requestState.student}
           account={account}
           prefill={requestState.prefill}
-          onSwitchRole={handleSwitchRole}
           onClose={() => setRequestState(null)}
         />
       )}

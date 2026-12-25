@@ -14,11 +14,8 @@ export const LEARNING_GOAL_OPTIONS: {
   { value: 'Practice a skill', hint: 'Work through exercises or feedback' },
 ];
 
-export type DemoRole = 'learner' | 'tutor';
-
 export type DemoAccount = {
   id: number;
-  role: DemoRole;
   name: string;
   initials: string;
   email: string;
@@ -26,6 +23,10 @@ export type DemoAccount = {
   year: string;
   college: string;
   accent: 'cream' | 'pink' | 'cola';
+  /** Courses this person tutors. */
+  teach: string[];
+  /** Courses this person is learning. */
+  want: string[];
 };
 
 export type SessionStatus = 'Confirmed' | 'Pending' | 'Completed' | 'Cancelled';
