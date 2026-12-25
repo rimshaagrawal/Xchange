@@ -1,15 +1,12 @@
 import { students, type BountyItem, type Student, type StudyBuddyContract } from '@/data/mock';
 import {
-  DEMO_ACCOUNTS,
-  LEARNER_ACCOUNT,
+  CURRENT_ACCOUNT,
   loadBountiesFromStore,
-  loadDemoRole,
   loadPointsFromStore,
   loadSessionsFromStore,
   loadStreaksFromStore,
   resetAllDemoSessions,
   saveBountiesToStore,
-  saveDemoRole,
   savePointsToStore,
   saveSessionsToStore,
   saveStreaksToStore,
@@ -19,7 +16,6 @@ import { formatSlotDisplay, getSessionSlotKeyFromRecord, loadGoogleCalendarState
 import type {
   CreateSessionInput,
   DemoAccount,
-  DemoRole,
   SessionRecord,
 } from '@/lib/types';
 
@@ -51,18 +47,8 @@ export function subscribeToDataChanges(listener: () => void): () => void {
   };
 }
 
-export function getDemoAccount(role?: DemoRole): DemoAccount {
-  return DEMO_ACCOUNTS[role ?? loadDemoRole()];
-}
-
-export function getCurrentRole(): DemoRole {
-  return loadDemoRole();
-}
-
-export function switchDemoRole(role: DemoRole): DemoAccount {
-  saveDemoRole(role);
-  notifyChange();
-  return DEMO_ACCOUNTS[role];
+export function getDemoAccount(): DemoAccount {
+  return CURRENT_ACCOUNT;
 }
 
 export function listAllSessions(): SessionRecord[] {
@@ -107,7 +93,7 @@ function buildTimeRange(availability: string, durationMinutes: number): { date: 
 
 export function createSessionRequest(
   input: CreateSessionInput,
-  learner: DemoAccount = LEARNER_ACCOUNT
+  learner: DemoAccount = CURRENT_ACCOUNT
 ): { ok: true; session: SessionRecord } | { ok: false; error: string } {
   const tutor = students.find((student) => student.id === input.tutorId);
   if (!tutor) {

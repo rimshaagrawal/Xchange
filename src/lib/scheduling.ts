@@ -1,5 +1,5 @@
 import { CALENDAR_DAYS, CALENDAR_SLOTS } from '@/components';
-import { skills as catalogSkills, students, type Student } from '@/data/mock';
+import { skills as catalogSkills, type Student } from '@/data/mock';
 import { getImportedBusySlotSet } from '@/lib/ics';
 import type { DemoAccount, SessionRecord } from '@/lib/types';
 
@@ -19,14 +19,7 @@ export function getStudentWeeklySlots(studentId: number): string[] {
 }
 
 export function getViewerProfileSkills(account: DemoAccount): { teach: string[]; want: string[] } {
-  if (account.role === 'tutor') {
-    const maya = students.find((s) => s.id === account.id);
-    if (maya) return { teach: maya.skills, want: maya.wants };
-  }
-  return {
-    teach: ['React & TypeScript', 'Data structures'],
-    want: ['Figma product design', 'Public speaking'],
-  };
+  return { teach: account.teach, want: account.want };
 }
 
 export function getSessionSlotKeyFromRecord(session: Pick<SessionRecord, 'date' | 'time' | 'slotKey'>): string | null {
