@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ArrowRight, Bookmark, Check, ChevronDown, CircleAlert, Clock3, Flame, Plus, RotateCw, ShieldCheck, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
 import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mock';
 import { WorldIcon } from '@/WorldIcon';
+import SpotlightCard from '@/vendor/react-bits/SpotlightCard/SpotlightCard';
+import { useMotionPreferences } from '@/motion/preferences';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
 
@@ -47,7 +49,44 @@ export function Stars({ rating }: { rating: number }) {
 }
 
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><div className="modal-head"><h3>{title}</h3><button className="icon-button" onClick={onClose}><X size={18} /></button></div>{children}</div></div>;
+  const dialog = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusable = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    ) || []).filter(element => element.getClientRects().length > 0);
+    (focusable()[0] || dialog.current)?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); }
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      if (!items.length) { event.preventDefault(); dialog.current?.focus(); return; }
+      if (event.shiftKey && document.activeElement === items[0]) {
+        event.preventDefault(); items[items.length - 1].focus();
+      } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
+        event.preventDefault(); items[0].focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      previous?.focus();
+    };
+  }, []);
+  return <div className="modal-backdrop" onMouseDown={onClose}>
+    <div ref={dialog} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+      onMouseDown={(event) => event.stopPropagation()}>
+      <div className="modal-head"><h3 id={titleId}>{title}</h3>
+        <button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button>
+      </div>{children}
+    </div>
+  </div>;
 }
 
 export function StudentCard({
@@ -63,8 +102,8 @@ export function StudentCard({
   streakBadge?: ReactNode;
   favoriteControl?: ReactNode;
 }) {
-  return (
-    <Card className="student-card">
+  const { motion, finePointer } = useMotionPreferences();
+  const content = <>
       <div className="student-top">
         <Avatar initials={student.initials} tone={student.accent} size="lg" />
         <div className="student-identity">
@@ -78,8 +117,11 @@ export function StudentCard({
       <p className="student-role">{student.role}</p>
       <div className="student-meta"><span><Clock3 size={14} /> {student.availability}</span><strong>{student.points} pts<span>/hr</span></strong></div>
       <div className="card-actions"><Button variant="outline" size="sm" onClick={onView}>View profile</Button><Button size="sm" onClick={onRequest}>Request session</Button></div>
-    </Card>
-  );
+  </>;
+  return motion && finePointer
+    ? <SpotlightCard className="card student-card" theme="light" spotlightColor="#78a94d"
+        intensity={0.45} borderGlow={0.35} proximity={0} flare={false}>{content}</SpotlightCard>
+    : <Card className="student-card">{content}</Card>;
 }
 
 export function EmptyState({ icon, title, description, action }: { icon?: ReactNode; title: string; description: string; action?: ReactNode }) {
@@ -87,7 +129,11 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
 }
 
 export function ProgressBar({ value, tone = 'cola' }: { value: number; tone?: Tone }) {
-  return <div className={`progress-track progress-${tone}`}><span style={{ width: `${value}%` }} /></div>;
+  const percentage = Math.max(0, Math.min(100, value));
+  return <div className={`progress-track progress-${tone}`} role="progressbar" aria-label="Progress"
+    aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
+    <span style={{ width: `${percentage}%` }} />
+  </div>;
 }
 
 export function Kicker({ children }: { children: ReactNode }) {
