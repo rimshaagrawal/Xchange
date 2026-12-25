@@ -10,6 +10,10 @@
     <style>
       /* Pixel sword cursor for the whole app */
       html, body, body * { cursor: url('/sword-cursor.png?v=2') 2 2, auto !important; }
+      /* Keep the normal text cursor in typing fields */
+      body input:not([type]), body input[type="text"], body input[type="email"], body input[type="password"], body input[type="search"], body input[type="tel"], body input[type="url"], body input[type="number"], body input[type="date"], body input[type="time"], body input[type="datetime-local"], body input[type="month"], body input[type="week"], body textarea, body [contenteditable="true"], body [contenteditable=""] { cursor: text !important; }
+      /* Keep the not-allowed cursor on disabled controls */
+      body button:disabled, body input:disabled, body textarea:disabled, body select:disabled, body [aria-disabled="true"] { cursor: not-allowed !important; }
     </style>
   </head>
   <body>
