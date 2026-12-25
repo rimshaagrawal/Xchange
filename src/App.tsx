@@ -442,9 +442,9 @@ function Explore({
   const [request, setRequest] = useState<Student | null>(null);
   const filtered = students.filter((student) => (category === 'All skills' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.category === category)) && (level === 'All levels' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.level === level)) && `${student.name} ${student.skills.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
   return (
-    <PublicLayout>
+    <>
       <div className="public-page">
-        <PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go('/signup')}>Share your skills <ArrowRight size={15} /></Button>} />
+        <PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go(auth.verified || auth.demo ? '/profile' : '/signup')}>Share your skills <ArrowRight size={15} /></Button>} />
         <div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div>
         <div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div>
         <div className="student-grid">
@@ -473,7 +473,7 @@ function Explore({
       </div>
       {request && <RequestModal student={request} account={account} onClose={() => setRequest(null)} />}
       <ToastBanner toast={toast} onDismiss={onDismissToast} />
-    </PublicLayout>
+    </>
   );
 }
 
@@ -4420,15 +4420,15 @@ function WorkspaceApp() {
 
   const isPublic = ['/', '/explore', '/how-it-works', '/login', '/signup'].includes(path);
   if (path === '/') return <Landing />;
-  if (path === '/explore') {
+  if (path === '/explore' && !auth.verified && !auth.demo) {
     return (
-      <Explore
+      <PublicLayout><Explore
         account={account}
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
         toast={toast}
         onDismissToast={() => setToast(null)}
-      />
+      /></PublicLayout>
     );
   }
   if (path === '/how-it-works') return <HowItWorks />;
@@ -4436,7 +4436,10 @@ function WorkspaceApp() {
 
   if (path === '/admin') return <Admin />;
   const content =
-    path === '/dashboard' ? (
+    path === '/explore' ? (
+      <Explore account={account} isFavorite={isFavorite} onToggleFavorite={handleToggleFavorite}
+        toast={null} onDismissToast={() => setToast(null)} />
+    ) : path === '/dashboard' ? (
       <Dashboard
         account={account}
         sessions={accountSessions}

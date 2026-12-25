@@ -338,3 +338,28 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .world-hero-copy { padding: 20px 16px 12px; }
   .world-hero-level { position: static; margin: 0 16px 16px auto; }
 }
+
+/* Landing page spacing and readable review cards. */
+.public-shell .hero { min-height: 0; padding-top: clamp(38px, 5vw, 72px); padding-bottom: clamp(38px, 5vw, 72px); }
+.public-shell .hero-art { min-width: 0; height: clamp(280px, 32vw, 430px); }
+.public-shell .trust-strip { padding: 16px clamp(20px, 5vw, 62px); }
+.public-shell .section-pad { padding-top: clamp(34px, 4.5vw, 64px); padding-bottom: clamp(34px, 4.5vw, 64px); }
+.public-shell .how-section, .public-shell .feature-section { gap: clamp(24px, 4vw, 60px); }
+.public-shell .testimonial-grid { margin-top: 24px; align-items: stretch; }
+.public-shell .testimonial {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  background: #faf6e9; color: #273229; border: 1px solid #b9b39c;
+}
+.public-shell .testimonial p { margin: 0 0 10px; line-height: 1.55; }
+.public-shell .testimonial > div:last-child { margin-top: auto; }
+.public-shell .testimonial small { color: #495447; font-size: 12px; }
+.public-shell .featured-testimonial { background: #344f36; color: #fff8e6; }
+.public-shell .featured-testimonial small { color: #e2ebd3; }
+.public-shell .testimonial .quote-mark { color: inherit; }
+.public-shell .cta-section { margin: clamp(24px, 4vw, 54px) auto; }
+@media (max-width: 760px) {
+  .public-shell .hero { padding: 30px 20px; }
+  .public-shell .hero-art { height: 280px; margin-top: 16px; transform: none; }
+  .public-shell .section-pad { padding: 30px 20px; }
+  .public-shell .cta-section { margin: 24px 20px; }
+}
