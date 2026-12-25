@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppSelect } from '@/ui/AppSelect';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
   CircleAlert, CircleHelp, Clock3, Code2, Coins, Compass, Copy, Download, Edit3, ExternalLink, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
@@ -271,8 +272,22 @@ function AppHeader({
 }) {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
+  const accountMenu = useRef<HTMLDivElement>(null);
   const [logoutError, setLogoutError] = useState('');
   const [search, setSearch] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (!accountTrigger.current?.contains(event.target as Node) && !accountMenu.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setOpen(false); accountTrigger.current?.focus(); }
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [open]);
   return (
     <header className="app-header">
       <div className="header-left-group">
@@ -293,12 +308,12 @@ function AppHeader({
           <Search size={16} /><input aria-label="Search skills and players" placeholder="Search players, skills..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </form>
         <button className="header-icon" onClick={() => go('/notifications')} aria-label="Notifications"><Bell size={18} /><span className="notification-dot" /></button>
-        <button className="header-avatar" onClick={() => setOpen(!open)} aria-label="Account menu">
+        <button ref={accountTrigger} className="header-avatar" onClick={() => setOpen(!open)} aria-label="Account menu" aria-expanded={open} aria-controls={open ? 'account-dropdown' : undefined}>
           <Avatar initials={account.initials} tone={account.accent} size="sm" />
           <ChevronDown size={14} />
         </button>
         {open && (
-          <div className="account-menu">
+          <div ref={accountMenu} id="account-dropdown" className="account-menu">
             <div className="account-menu-head">
               <Avatar initials={account.initials} tone={account.accent} />
               <div>
@@ -456,16 +471,18 @@ function Explore({
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [category, setCategory] = useState('All skills');
   const [level, setLevel] = useState('All levels');
+  const [sortBy, setSortBy] = useState('recommended');
   const [request, setRequest] = useState<Student | null>(null);
   const filtered = students.filter((student) => (category === 'All skills' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.category === category)) && (level === 'All levels' || student.skills.some((skill) => skills.find((item) => item.name === skill)?.level === level)) && `${student.name} ${student.skills.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+  const sorted = [...filtered].sort((a, b) => sortBy === 'rating' ? b.rating - a.rating : sortBy === 'name' ? a.name.localeCompare(b.name) : 0);
   return (
     <>
       <div className="public-page explore-page">
         <PageTitle eyebrow="Explore the campus" title="Find someone who knows what you want to learn." description="Browse college-verified students, compare learning styles, and book a session that fits." action={<Button onClick={() => go(auth.verified || auth.demo ? '/profile' : '/signup')}>Share your skills <ArrowRight size={15} /></Button>} />
-        <div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div>
-        <div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><button><ListFilter size={16} /> Sort: Recommended <ChevronDown size={14} /></button></div>
+        <div className="explore-toolbar"><div className="big-search"><Search size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, topics, or people" /></div><div className="filter-selects"><AppSelect aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</AppSelect><AppSelect aria-label="Filter by level" value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></AppSelect><button className="filter-button"><SlidersHorizontal size={16} /> More filters</button></div></div>
+        <div className="explore-result-meta"><span><strong>{filtered.length * 8 + 12}</strong> students sharing skills</span><AppSelect aria-label="Sort students" value={sortBy} onChange={event => setSortBy(event.target.value)}><option value="recommended">Sort: Recommended</option><option value="rating">Sort: Highest rated</option><option value="name">Sort: Name</option></AppSelect></div>
         <div className="student-grid">
-          {filtered.map((student) => (
+          {sorted.map((student) => (
             <StudentCard
               key={student.id}
               student={student}
@@ -689,9 +706,9 @@ function RequestModal({
           </div>
 
           <label className="field-label">What would you like to learn?</label>
-          <select className="field" value={selectedSkill} onChange={(event) => setSelectedSkill(event.target.value)}>
+          <AppSelect className="field" value={selectedSkill} onChange={(event) => setSelectedSkill(event.target.value)}>
             {student.skills.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
-          </select>
+          </AppSelect>
 
           <label className="field-label">Learning goal <span className="required-mark">Required</span></label>
           <div className="goal-grid" role="group" aria-label="Learning goal">
@@ -1511,14 +1528,14 @@ function FavoritesPage({
               />
             </div>
             <div className="filter-selects">
-              <select
+              <AppSelect
                 aria-label="Sort favourite tutors"
                 value={sortBy}
                 onChange={(event) => setSortBy(event.target.value as 'recent' | 'rating')}
               >
                 <option value="recent">Sort: Recently added</option>
                 <option value="rating">Sort: Highest rated</option>
-              </select>
+              </AppSelect>
             </div>
           </div>
 
@@ -1827,15 +1844,15 @@ function SessionsPage({
           <form className="add-slot-bar" onSubmit={addAvailableTime}>
             <label className="add-slot-field">
               <span>Day</span>
-              <select className="field" value={newDay} onChange={(event) => setNewDay(event.target.value)}>
+              <AppSelect className="field" value={newDay} onChange={(event) => setNewDay(event.target.value)}>
                 {CALENDAR_DAYS.map((day) => <option key={day.key} value={day.key}>{day.label}</option>)}
-              </select>
+              </AppSelect>
             </label>
             <label className="add-slot-field">
               <span>Time</span>
-              <select className="field" value={newTime} onChange={(event) => setNewTime(event.target.value)}>
+              <AppSelect className="field" value={newTime} onChange={(event) => setNewTime(event.target.value)}>
                 {CALENDAR_SLOTS.map((time) => <option key={time} value={time}>{time}</option>)}
-              </select>
+              </AppSelect>
             </label>
             <Button type="submit" size="sm"><Plus size={14} /> Add available time</Button>
             <Button
@@ -3308,12 +3325,12 @@ function RecapsPage({ recaps }: { recaps: SessionRecap[] }) {
           />
         </div>
         <div className="filter-selects">
-          <select aria-label="Filter by skill" value={skillFilter} onChange={(event) => setSkillFilter(event.target.value)}>
+          <AppSelect aria-label="Filter by skill" value={skillFilter} onChange={(event) => setSkillFilter(event.target.value)}>
             {skillOptions.map((item) => <option key={item}>{item}</option>)}
-          </select>
-          <select aria-label="Filter by tutor" value={tutorFilter} onChange={(event) => setTutorFilter(event.target.value)}>
+          </AppSelect>
+          <AppSelect aria-label="Filter by tutor" value={tutorFilter} onChange={(event) => setTutorFilter(event.target.value)}>
             {tutorOptions.map((item) => <option key={item}>{item}</option>)}
-          </select>
+          </AppSelect>
         </div>
       </div>
 
@@ -3922,7 +3939,7 @@ function BountyModal({
           <div className="bounty-form-row">
             <div>
               <label className="field-label" htmlFor="bounty-urgency">Urgency</label>
-              <select
+              <AppSelect
                 id="bounty-urgency"
                 className="field"
                 value={urgency}
@@ -3931,11 +3948,11 @@ function BountyModal({
                 <option value="urgent">Urgent</option>
                 <option value="exam-week">Exam Week</option>
                 <option value="standard">Standard</option>
-              </select>
+              </AppSelect>
             </div>
             <div>
               <label className="field-label" htmlFor="bounty-deadline">Deadline</label>
-              <select
+              <AppSelect
                 id="bounty-deadline"
                 className="field"
                 value={deadline}
@@ -3944,7 +3961,7 @@ function BountyModal({
                 {DEADLINE_OPTIONS.map((option) => (
                   <option key={option} value={option}>{option}</option>
                 ))}
-              </select>
+              </AppSelect>
             </div>
           </div>
 
@@ -4008,7 +4025,9 @@ function PodDetails() {
 }
 
 function Communities() {
-  return <><PageTitle eyebrow="Find your corner" title="Communities" description="Shared interests, generous feedback, and a reason to show up." action={<Button onClick={() => go('/communities/1')}>Start a discussion <Plus size={16} /></Button>} /><div className="community-hero"><div><Kicker>There’s room for your perspective</Kicker><h2>Find people who get<br /><em>why you care.</em></h2><p>Join conversations that make your interests feel a little less niche.</p></div><div className="community-hero-art"><div className="community-bubble bubble-one"><Code2 size={17} /></div><div className="community-bubble bubble-two"><PenTool size={17} /></div><div className="community-bubble bubble-three"><BrainCircuit size={17} /></div><div className="community-bubble bubble-four"><Music2Icon /></div><div className="community-center"><Users size={28} /></div></div></div><div className="section-heading"><h2>Browse communities</h2><button>Most active <ChevronDown size={14} /></button></div><div className="community-grid">{communities.map((community) => <Card className="community-card" key={community.id} onClick={() => go(`/communities/${community.id}`)}><div className={`community-icon icon-${community.accent}`}><CommunityIcon name={community.icon} /></div><div className="community-card-top"><h3>{community.name}</h3><Badge tone={community.accent}>{community.members} members</Badge></div><p>{community.description}</p><div className="community-bottom"><span>{community.posts} active discussions</span><ArrowRight size={16} /></div></Card>)}</div></>;
+  const [sortBy, setSortBy] = useState('activity');
+  const sortedCommunities = [...communities].sort((a, b) => sortBy === 'name' ? a.name.localeCompare(b.name) : b.posts - a.posts);
+  return <><PageTitle eyebrow="Find your corner" title="Communities" description="Shared interests, generous feedback, and a reason to show up." action={<Button onClick={() => go('/communities/1')}>Start a discussion <Plus size={16} /></Button>} /><div className="community-hero"><div><Kicker>There’s room for your perspective</Kicker><h2>Find people who get<br /><em>why you care.</em></h2><p>Join conversations that make your interests feel a little less niche.</p></div><div className="community-hero-art"><div className="community-bubble bubble-one"><Code2 size={17} /></div><div className="community-bubble bubble-two"><PenTool size={17} /></div><div className="community-bubble bubble-three"><BrainCircuit size={17} /></div><div className="community-bubble bubble-four"><Music2Icon /></div><div className="community-center"><Users size={28} /></div></div></div><div className="section-heading"><h2>Browse communities</h2><AppSelect aria-label="Sort communities" value={sortBy} onChange={event => setSortBy(event.target.value)}><option value="activity">Most active</option><option value="name">Name A–Z</option></AppSelect></div><div className="community-grid">{sortedCommunities.map((community) => <Card className="community-card" key={community.id} onClick={() => go(`/communities/${community.id}`)}><div className={`community-icon icon-${community.accent}`}><CommunityIcon name={community.icon} /></div><div className="community-card-top"><h3>{community.name}</h3><Badge tone={community.accent}>{community.members} members</Badge></div><p>{community.description}</p><div className="community-bottom"><span>{community.posts} active discussions</span><ArrowRight size={16} /></div></Card>)}</div></>;
 }
 function CommunityIcon({ name }: { name: string }) { const icons: Record<string, React.ReactNode> = { Code2: <Code2 size={21} />, PenTool: <PenTool size={21} />, BrainCircuit: <BrainCircuit size={21} />, Lightbulb: <Lightbulb size={21} />, Music2: <Music2Icon />, Trophy: <Trophy size={21} /> }; return icons[name] || <Users size={21} />; }
 function Music2Icon() { return <Mic2 size={21} />; }
@@ -4108,7 +4127,9 @@ function Messages() {
 }
 
 function Leaderboard() {
-  return <><PageTitle eyebrow="Recognition, not competition" title="Campus leaderboard" description="A weekly snapshot of the people making learning more generous." action={<Button variant="soft"><Calendar size={15} /> This week <ChevronDown size={14} /></Button>} /><div className="leaderboard-hero"><div><Kicker>Week of 16 September</Kicker><h2>Good energy<br /><em>travels fast.</em></h2><p>Every answer, session, and shared resource counts toward your campus impact.</p></div><div className="podium">{leaderboard.slice(0, 3).map((person, index) => <div className={`podium-person podium-${index + 1}`} key={person.rank}><div className="podium-avatar-wrap"><Avatar initials={person.initials} tone={index === 0 ? 'cream' : index === 1 ? 'pink' : 'cola'} size="lg" /><span>{person.rank}</span></div><strong>{person.name}</strong><span>{person.points} points</span></div>)}</div></div><Card className="leaderboard-table"><div className="leader-table-head"><span>Rank</span><span>Student</span><span>Teaching hours</span><span>Helpful answers</span><span>Sessions</span><span>Points</span></div>{leaderboard.map((person) => <div className="leader-table-row" key={person.rank}><strong className="table-rank">{person.rank}</strong><div className="table-student"><Avatar initials={person.initials} tone={person.rank === 1 ? 'cream' : 'pink'} size="sm" /><strong>{person.name}</strong>{person.rank === 2 && <Badge tone="pink">You</Badge>}</div><span>{person.hours} hrs</span><span>{person.answers}</span><span>{person.sessions}</span><strong>{person.points}</strong></div>)}<div className="your-rank"><span>Your current rank</span><strong>#12</strong><span>Keep going · 8 more points to #11</span><ProgressBar value={42} tone="pink" /></div></Card></>;
+  const [sortBy, setSortBy] = useState<'points' | 'sessions' | 'answers'>('points');
+  const sortedLeaderboard = [...leaderboard].sort((a, b) => b[sortBy] - a[sortBy]);
+  return <><PageTitle eyebrow="Recognition, not competition" title="Campus leaderboard" description="A weekly snapshot of the people making learning more generous." action={<AppSelect aria-label="Sort leaderboard table" value={sortBy} onChange={event => setSortBy(event.target.value as typeof sortBy)}><option value="points">Sort: Points</option><option value="sessions">Sort: Sessions</option><option value="answers">Sort: Answers</option></AppSelect>} /><div className="leaderboard-hero"><div><Kicker>Week of 16 September</Kicker><h2>Good energy<br /><em>travels fast.</em></h2><p>Every answer, session, and shared resource counts toward your campus impact.</p></div><div className="podium">{leaderboard.slice(0, 3).map((person, index) => <div className={`podium-person podium-${index + 1}`} key={person.rank}><div className="podium-avatar-wrap"><Avatar initials={person.initials} tone={index === 0 ? 'cream' : index === 1 ? 'pink' : 'cola'} size="lg" /><span>{person.rank}</span></div><strong>{person.name}</strong><span>{person.points} points</span></div>)}</div></div><Card className="leaderboard-table"><div className="leader-table-head"><span>Rank</span><span>Student</span><span>Teaching hours</span><span>Helpful answers</span><span>Sessions</span><span>Points</span></div>{sortedLeaderboard.map((person) => <div className="leader-table-row" key={person.rank}><strong className="table-rank">{person.rank}</strong><div className="table-student"><Avatar initials={person.initials} tone={person.rank === 1 ? 'cream' : 'pink'} size="sm" /><strong>{person.name}</strong>{person.rank === 2 && <Badge tone="pink">You</Badge>}</div><span>{person.hours} hrs</span><span>{person.answers}</span><span>{person.sessions}</span><strong>{person.points}</strong></div>)}<div className="your-rank"><span>Your current rank</span><strong>#12</strong><span>Keep going · 8 more points to #11</span><ProgressBar value={42} tone="pink" /></div></Card></>;
 }
 
 function NotificationsPage() {
@@ -4265,8 +4286,8 @@ function SettingsPage() {
                 <div className="settings-fields">
                   <label className="field-label">Display name<input className="field" defaultValue={session?.user.user_metadata.full_name || session?.user.user_metadata.name || ''} /></label>
                   <label className="field-label">College email<input className="field" defaultValue={session?.user.email || ''} disabled /></label>
-                  <label className="field-label">Course & year<select className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></select></label>
-                  <label className="field-label">Learning mode<select className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></select></label>
+                  <label className="field-label">Course & year<AppSelect className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></AppSelect></label>
+                  <label className="field-label">Learning mode<AppSelect className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></AppSelect></label>
                 </div>
                 <div className="settings-save">
                   <span>{saved && <><Check size={14} /> Changes saved</>}</span>

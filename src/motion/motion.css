@@ -1,3 +1,14 @@
+.xchange-cursor-trail {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 2147483646;
+  pointer-events: none;
+  user-select: none;
+}
+.xchange-cursor-trail .text-cursor__item { text-shadow: 0 0 5px #78a94d; }
 .motion-reveal-pending { opacity: 0; transform: translateY(14px); }
 .motion-reveal-pending:focus-within { opacity: 1; transform: none; }
 .motion-reveal-entered { animation: section-reveal .45s ease-out both; }
@@ -81,6 +92,7 @@ select.field, .filter-selects select, .category-tabs button, .tabs button {
 .auth-dialog .auth-form-wrap { margin: 0 auto; max-width: none; }
 .auth-dialog .auth-form-wrap h1 { font-size: clamp(24px, 4vw, 34px); line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) {
+  .xchange-cursor-trail { display: none; }
   .motion-reveal-pending { opacity: 1; transform: none; }
   .motion-reveal-entered, .motion-reveal-entered .step, .modal-backdrop .modal { animation: none; }
   .target-cursor { display: none; }

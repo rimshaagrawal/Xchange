@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AppSelect } from '@/ui/AppSelect';
 import {
   AlertTriangle,
   Check,
@@ -177,13 +178,13 @@ export function NoShowDisputeModal({
       ) : (
         <form onSubmit={submit}>
           <label className="field-label">Report category</label>
-          <select className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <AppSelect className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option>No-show dispute</option>
             <option>Late cancellation appeal</option>
             <option>Conduct & harassment</option>
             <option>Points / billing issue</option>
             <option>Suspicious or spam profile</option>
-          </select>
+          </AppSelect>
           <label className="field-label">Explain what happened</label>
           <textarea
             className="field textarea"

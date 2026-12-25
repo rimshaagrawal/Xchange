@@ -6,7 +6,9 @@ The public routes and workspace routes share buttons, cards and dialogs.
 
 | Component | Official documentation | Use | Dependencies and compatibility |
 | --- | --- | --- | --- |
-| Target Cursor | https://reactbits.dev/animations/target-cursor | Fine-pointer targeting over interactive controls | Registry declares React DOM 19; source uses createPortal, available in React 18. Copy source without upgrading React. Keep native cursor on text fields and touch. |
+| Target Cursor | https://reactbits.dev/animations/target-cursor | Previous fine-pointer targeting effect, retained in vendor sources | Registry declares React DOM 19; source uses createPortal, available in React 18. Replaced at runtime by Text Cursor to keep one cursor effect active. |
+| Text Cursor | https://reactbits.dev/text-animations/text-cursor | Global emerald square trail on fine pointers | TypeScript/CSS, no extra dependencies. Window pointer listeners and a non-interactive fixed layer let the trail follow the page without intercepting controls. Native cursor remains visible. |
+| Glide Select | https://reactbits.dev/components/glide-select | Shared form and filter dropdowns | TypeScript/CSS adapted to existing Lucide icons. The menu is portaled to avoid clipping in dialogs and supports keyboard navigation, scrolling and reduced motion. Native form values remain available. |
 | Click Spark | https://reactbits.dev/animations/click-spark | Small bursts around landing calls to action | TypeScript/CSS source, no added packages. |
 | Gradient Text | https://reactbits.dev/text-animations/gradient-text | Highlight the landing headline | TypeScript/CSS source, no added packages. |
 | Spotlight Card | https://reactbits.dev/components/spotlight-card | Player cards in search and matches | TypeScript/CSS source, no added packages. Restrict pointer effects to fine pointers. |
@@ -19,8 +21,8 @@ palette and accessibility preferences.
 
 Specular Button was rejected because its current source uses WebGL. Tilted
 Card's image-focused API would require changing functional student cards.
-Native selects and existing navigation remain in place to preserve keyboard
-behavior and application state.
+Existing navigation remains in place. Glide Select is connected to the original
+native form values and change handlers through `src/ui/AppSelect.tsx`.
 
 ## Project audit and integration
 

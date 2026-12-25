@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import TargetCursor from '@/vendor/react-bits/TargetCursor/TargetCursor';
+import TextCursor from '@/vendor/react-bits/TextCursor/TextCursor';
 import { MotionContext, useMotionPreferences, type MotionPreferences } from './preferences';
 import './motion.css';
 
@@ -22,12 +22,11 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   }, []);
   return <MotionContext.Provider value={preferences}>
     {children}
-    {preferences.motion && preferences.finePointer && <TargetCursor
-      targetSelector="button:not(:disabled), a[href]"
-      cursorColor="#704552" cursorColorOnTarget="#496b42" size={18}
-      cornerSize={9} thickness={2} padding={3} dotSize={0}
-      hideDefaultCursor={false} showLabel={false} clickEffect={false}
-      spinDuration={0} blendMode="normal"
+    {preferences.motion && preferences.finePointer && <TextCursor
+      className="xchange-cursor-trail" text="▪" mode="chain" spacing={12} maxPoints={6}
+      color="#55a66c" fontSize={15} fontWeight={700} fontFamily="monospace"
+      followMouseDirection={false} randomFloat={false} hideCursor={false}
+      shrink={0.75} fade={0.85} smoothing={0.3} removalInterval={25}
     />}
   </MotionContext.Provider>;
 }

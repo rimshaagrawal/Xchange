@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AppSelect } from '@/ui/AppSelect';
 import { CalendarPlus, Check, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Button, Modal } from '@/components';
 
@@ -39,12 +40,12 @@ export function SessionSafetyControlsBar({
                 If you feel unsafe or experience inappropriate conduct during your session with <strong>{partnerName}</strong>, trigger a silent alert below.
               </p>
               <label className="field-label">What happened?</label>
-              <select className="field" value={reason} onChange={(e) => setReason(e.target.value)}>
+              <AppSelect className="field" value={reason} onChange={(e) => setReason(e.target.value)}>
                 <option>Uncomfortable or unsafe behaviour</option>
                 <option>Harassment or abusive language</option>
                 <option>Meeting location feels unsafe</option>
                 <option>Medical / campus security assistance</option>
-              </select>
+              </AppSelect>
               <div className="modal-actions">
                 <Button variant="ghost" onClick={() => setSafetyOpen(false)}>Cancel</Button>
                 <Button onClick={() => setReported(true)}>

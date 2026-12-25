@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AppSelect } from '@/ui/AppSelect';
 import {
   AlertTriangle,
   ArrowRight,
@@ -841,12 +842,12 @@ function UserManagementModal({
           <div className="admin-subform">
             <span className="card-eyebrow">Issue new strike</span>
             <label className="field-label">Reason</label>
-            <select className="field" value={strikeReason} onChange={(e) => setStrikeReason(e.target.value as StrikeRecord['reason'])}>
+            <AppSelect className="field" value={strikeReason} onChange={(e) => setStrikeReason(e.target.value as StrikeRecord['reason'])}>
               <option value="No-show">No-show</option>
               <option value="Late cancellation">Late cancellation</option>
               <option value="Conduct">Conduct</option>
               <option value="Points abuse">Points abuse</option>
-            </select>
+            </AppSelect>
             <label className="field-label">Admin note</label>
             <textarea
               className="field textarea"
@@ -910,17 +911,17 @@ function UserManagementModal({
             <div className="admin-subform">
               <span className="card-eyebrow">Suspend or restrict account</span>
               <label className="field-label">Restriction type</label>
-              <select className="field" value={suspendMode} onChange={(e) => setSuspendMode(e.target.value as 'Cooldown' | 'Suspended')}>
+              <AppSelect className="field" value={suspendMode} onChange={(e) => setSuspendMode(e.target.value as 'Cooldown' | 'Suspended')}>
                 <option value="Cooldown">Cooldown (booking pause)</option>
                 <option value="Suspended">Full suspension</option>
-              </select>
+              </AppSelect>
               <label className="field-label">Duration</label>
-              <select className="field" value={suspendDuration} onChange={(e) => setSuspendDuration(e.target.value)}>
+              <AppSelect className="field" value={suspendDuration} onChange={(e) => setSuspendDuration(e.target.value)}>
                 <option value="7 days">7 days</option>
                 <option value="14 days">14 days</option>
                 <option value="30 days">30 days</option>
                 <option value="Permanent">Permanent</option>
-              </select>
+              </AppSelect>
               <label className="field-label">Reason (logged to moderation history)</label>
               <textarea
                 className="field textarea"
@@ -1002,12 +1003,12 @@ function DisputeResolutionModal({
       ) : (
         <div className="admin-subform">
           <label className="field-label">Resolution action</label>
-          <select className="field" value={outcome} onChange={(e) => setOutcome(e.target.value as typeof outcome)}>
+          <AppSelect className="field" value={outcome} onChange={(e) => setOutcome(e.target.value as typeof outcome)}>
             <option value="uphold_strike">Uphold report & issue 1 strike</option>
             <option value="refund_learner">Refund escrow points to learner</option>
             <option value="release_tutor">Release escrow points to tutor</option>
             <option value="dismiss">Dismiss dispute (no action)</option>
-          </select>
+          </AppSelect>
           <label className="field-label">Resolution note</label>
           <textarea
             className="field textarea"
@@ -1058,11 +1059,11 @@ function TransactionReviewModal({
 
       <div className="admin-subform">
         <label className="field-label">Review decision</label>
-        <select className="field" value={status} onChange={(e) => setStatus(e.target.value as SuspiciousTxStatus)}>
+        <AppSelect className="field" value={status} onChange={(e) => setStatus(e.target.value as SuspiciousTxStatus)}>
           <option value="Frozen">Freeze points & flag accounts</option>
           <option value="Investigating">Keep under investigation</option>
           <option value="Cleared">Mark legitimate & clear flag</option>
-        </select>
+        </AppSelect>
         <label className="field-label">Reviewer note</label>
         <textarea
           className="field textarea"
