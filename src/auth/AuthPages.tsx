@@ -180,6 +180,15 @@ export function AuthPage({ mode, navigate }: { mode: Mode; navigate: (path: stri
               mode === 'forgot' ? 'Send reset link' : mode === 'reset' ? 'Update password' : 'Log in'} <ArrowRight size={16} />
           </Button>
         </form>
+        {(mode === 'signup' || mode === 'login') && !auth.session && <div className="auth-demo-option">
+          <div className="auth-divider"><span>or</span></div>
+          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={() => {
+            auth.enterDemo();
+            sessionStorage.removeItem(nextKey);
+            navigate('/dashboard');
+          }}>Continue with demo account</Button>
+          <p className="auth-note">Explore the local demo workspace without an email.</p>
+        </div>}
         {mode === 'verify' && <div className="otp-footer-links">
           <button type="button" disabled={busy || seconds > 0 || !email} onClick={resend}>{seconds ? `Resend in ${seconds}s` : 'Resend code'}</button>
           <button type="button" onClick={() => navigate('/signup')}>Change email</button>

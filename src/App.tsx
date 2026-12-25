@@ -259,6 +259,7 @@ function AppHeader({
   account: DemoAccount;
   onOpenMobileMenu: () => void;
 }) {
+  const auth = useAuth();
   const [open, setOpen] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [search, setSearch] = useState('');
@@ -275,6 +276,7 @@ function AppHeader({
         </button>
         <div className="mobile-app-logo"><Logo /></div>
         {title && <div className="header-context"><span>{title}</span></div>}
+        {auth.demo && <span className="demo-session-label">Demo workspace</span>}
       </div>
       <div className="header-actions">
         <form className="header-search" onSubmit={(event) => { event.preventDefault(); go('/explore?q=' + encodeURIComponent(search.trim())); }}>
@@ -297,6 +299,10 @@ function AppHeader({
             <button onClick={() => { go('/profile'); setOpen(false); }}><UserRound size={15} /> My profile</button>
             <button onClick={() => { go('/settings'); setOpen(false); }}><SettingsIcon size={15} /> Settings</button>
             <button className="danger-link" onClick={async () => {
+              if (auth.demo) {
+                auth.exitDemo(); setOpen(false); go('/');
+                return;
+              }
               const { error } = await supabase.auth.signOut();
               if (error) { setLogoutError(error.message); return; }
               setLogoutError(''); setOpen(false); go('/');
@@ -454,7 +460,7 @@ function Explore({
                 />
               }
               onRequest={() => {
-                if (!auth.verified) {
+                if (!auth.verified && !auth.demo) {
                   sessionStorage.setItem('xchange-auth-next', '/explore');
                   go('/login');
                 } else setRequest(student);
@@ -4578,7 +4584,7 @@ function App() {
   const path = usePath();
   const auth = useAuth();
   const { action, mode } = getRouteAccess(path, {
-    ready: auth.ready, verified: auth.verified, recovery: auth.recovery,
+    ready: auth.ready, verified: auth.verified, recovery: auth.recovery, demo: auth.demo,
     role: auth.session?.user.app_metadata.role
   });
   useEffect(() => {

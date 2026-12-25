@@ -15,3 +15,6 @@
 .auth-feedback { color: var(--green); font-size: 13px; line-height: 1.5; }
 .auth-form-wrap .otp-footer-links { margin-top: 16px; flex-wrap: wrap; }
 .auth-form-wrap .otp-footer-links button:disabled { opacity: .6; cursor: not-allowed; }
+.auth-demo-option .auth-divider { margin: 16px 0; }
+.auth-demo-option > button { width: 100%; }
+.demo-session-label { font-size: 12px; font-weight: 600; color: var(--cola); }

@@ -9,17 +9,22 @@ type AuthState = {
   verified: boolean;
   recovery: boolean;
   error: string;
+  demo: boolean;
+  enterDemo: () => void;
+  exitDemo: () => void;
   finishRecovery: () => void;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
 const recoveryKey = 'xchange-password-recovery';
+const demoKey = 'xchange-demo-session';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState('');
+  const [demo, setDemo] = useState(() => sessionStorage.getItem(demoKey) === '1');
   const [recovery, setRecovery] = useState(() => sessionStorage.getItem(recoveryKey) === '1');
 
   useEffect(() => {
@@ -29,6 +34,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const current = ++generation;
       if (!active) return;
       setSession(next);
+      if (next) {
+        sessionStorage.removeItem(demoKey);
+        setDemo(false);
+      }
       setVerified(false);
       setError('');
       if (!next?.user.email || !next.user.email_confirmed_at) {
@@ -71,7 +80,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem(recoveryKey);
     setRecovery(false);
   }
-  return <AuthContext.Provider value={{ session, ready, verified, recovery, error, finishRecovery }}>{children}</AuthContext.Provider>;
+  function enterDemo() {
+    if (session) return;
+    sessionStorage.setItem(demoKey, '1');
+    setDemo(true);
+  }
+  function exitDemo() {
+    sessionStorage.removeItem(demoKey);
+    setDemo(false);
+  }
+  return <AuthContext.Provider value={{ session, ready, verified, recovery, error, demo, enterDemo, exitDemo, finishRecovery }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

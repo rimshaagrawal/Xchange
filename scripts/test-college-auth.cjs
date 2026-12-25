@@ -67,6 +67,8 @@ test('protected routes require verification and admin requires a server role', (
   assert.equal(getRouteAccess('/dashboard', { ...state, verified: true }).action, 'allow');
   assert.equal(getRouteAccess('/admin', { ...state, verified: true }).action, 'denied');
   assert.equal(getRouteAccess('/admin', { ...state, verified: true, role: 'admin' }).action, 'allow');
+  assert.equal(getRouteAccess('/dashboard', { ...state, demo: true }).action, 'allow');
+  assert.equal(getRouteAccess('/admin', { ...state, demo: true, role: 'admin' }).action, 'denied');
   assert.equal(getRouteAccess('/dashboard', { ...state, recovery: true }).action, 'reset');
 });
 
