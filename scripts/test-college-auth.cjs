@@ -94,9 +94,10 @@ test('verified identity remains usable for local matching and booking', () => {
     '@/data/mock': mock, '@/lib/store': store, '@/lib/scheduling': scheduling,
     '@/lib/supabase': { supabase: client }
   });
-  const { workspaceAccount } = load('src/auth/workspaceAccount.ts', {});
+  const { workspaceAccount } = load('src/auth/workspaceAccount.ts', { '@/lib/store': store });
   const account = workspaceAccount({ id: '12345678-1234-1234-1234-123456789abc',
-    email: 'student@campus.edu', user_metadata: { full_name: 'Student Name' } }, 'learner');
+    email: 'student@campus.edu', user_metadata: { full_name: 'Student Name' } });
+  assert.ok(Array.isArray(account.teach) && Array.isArray(account.want));
   const student = mock.students[0];
   const match = scheduling.computeCompatibility({ student, account, viewerSlots: ['Tue|6:00 PM'], allSessions: [] });
   assert.ok(match.score >= 35 && match.score <= 99);
