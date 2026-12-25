@@ -7,12 +7,15 @@ import { SoundProvider } from './audio/SoundContext';
 import { WorldProvider } from './world/WorldContext';
 import { WorldLayer } from './world/WorldLayer';
 import { UserWorldProfileProvider } from './world/UserWorldProfile';
+import { ThemeToggle } from './theme/ThemeToggle';
 import './index.css';
 import './world-theme.css';
 import './world/world.css';
+import './theme/theme.css';
+import './theme/dark.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <SoundProvider><WorldProvider><WorldLayer /><div className="world-content"><MotionProvider><AuthProvider><UserWorldProfileProvider><App /></UserWorldProfileProvider></AuthProvider></MotionProvider></div></WorldProvider></SoundProvider>
+    <SoundProvider><WorldProvider><WorldLayer /><div className="world-content"><MotionProvider><AuthProvider><UserWorldProfileProvider><App /></UserWorldProfileProvider></AuthProvider></MotionProvider></div><ThemeToggle /></WorldProvider></SoundProvider>
   </StrictMode>
 );

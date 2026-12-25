@@ -1,0 +1,62 @@
+/* Theme switch button, styled like the speaker button beside it. */
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #a8ae91;
+  border-radius: 6px;
+  background: #f4eddb;
+  color: #49634b;
+  box-shadow: inset 0 1px 0 #fff8e7, 0 2px 0 #b9b198;
+  cursor: pointer;
+}
+.theme-toggle:hover { background: #fff6e2; }
+.theme-toggle span { display: inline-flex; animation: theme-switch-in .18s ease-out; }
+.theme-toggle:focus-visible { outline: 2px solid #496b42; outline-offset: 3px; }
+@keyframes theme-switch-in {
+  from { opacity: .5; transform: rotate(-25deg) scale(.85); }
+  to { opacity: 1; transform: none; }
+}
+/* Auth page: sit just left of the speaker button in the top-right corner. */
+.auth-shell .auth-form-side > .theme-toggle { position: absolute; top: 16px; right: 60px; z-index: 2; }
+
+html[data-theme="dark"] .theme-toggle,
+html[data-theme="dark"] .sound-toggle {
+  background: #2f3a2c;
+  color: #d7e6c8;
+  border-color: #4f5f47;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 0 #12160f;
+}
+html[data-theme="dark"] .theme-toggle:hover,
+html[data-theme="dark"] .sound-toggle:hover { background: #3a4836; }
+html[data-theme="dark"] .sound-toggle--on {
+  background: #3f5a37;
+  color: #e9f3dc;
+  border-color: #6f8f60;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle span { animation: none; }
+}
+
+/* Landing nav: the theme switch sits in the top bar at every width. */
+.landing-nav > .theme-toggle { grid-column: 5; grid-row: 1; }
+@media (max-width: 900px) {
+  .landing-nav > .theme-toggle { grid-column: 3; grid-row: 1; }
+  .landing-nav > .mobile-menu { grid-column: 4; grid-row: 1; }
+}
+
+/* Native controls follow the active theme. */
+html[data-theme="light"] { color-scheme: light; }
+/* Auth page: line the world settings button up with the theme button. */
+.auth-shell > .world-settings-trigger { position: absolute; top: 16px; right: 16px; z-index: 2; }
+/* App header order: search, settings, theme, notifications, account. */
+.header-actions > .header-search { order: 0; }
+.header-actions > .world-settings-trigger { order: 1; }
+.header-actions > .theme-toggle { order: 2; }
+.header-actions > .header-icon { order: 3; }
+.header-actions > .header-avatar { order: 4; }
+.header-actions > .account-menu { order: 5; }
