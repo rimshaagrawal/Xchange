@@ -3,12 +3,16 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { AuthProvider } from './auth/AuthProvider';
 import { MotionProvider } from './motion/MotionSystem';
-import { SoundProvider } from './audio/SoundContext';
+import { SoundToggle } from './sound/SoundToggle';
+import { installSoundEffects } from './sound/sfx';
 import './index.css';
 import './world-theme.css';
 
+installSoundEffects();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <SoundProvider><MotionProvider><AuthProvider><App /></AuthProvider></MotionProvider></SoundProvider>
+    <MotionProvider><AuthProvider><App /></AuthProvider></MotionProvider>
+    <SoundToggle />
   </StrictMode>
 );
