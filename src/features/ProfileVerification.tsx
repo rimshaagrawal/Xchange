@@ -1,155 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Check,
-  CheckCircle2,
   Globe2,
-  Mail,
   Play,
-  ShieldCheck,
   ThumbsUp,
   Upload,
   Video,
-  X,
 } from 'lucide-react';
 import { Avatar, Badge, Button, Card } from '@/components';
 
-export const ALLOWED_COLLEGE_DOMAINS = [
-  'northbridge.edu',
-  'college.edu',
-  'iitd.ac.in',
-  'stanford.edu',
-  'mit.edu',
-  'berkeley.edu',
-] as const;
-
-export const DEMO_OTP_CODE = '482910';
-
-export function checkCollegeDomain(email: string): { valid: boolean; domain: string } {
-  const parts = email.trim().toLowerCase().split('@');
-  const domain = parts.length === 2 ? parts[1] : '';
-  const valid =
-    Boolean(domain) &&
-    (ALLOWED_COLLEGE_DOMAINS.some((allowed) => domain === allowed || domain.endsWith(`.${allowed}`)) ||
-      domain.endsWith('.edu') ||
-      domain.endsWith('.ac.in'));
-  return { valid, domain };
-}
-
-export function CollegeOtpVerification({
-  email,
-  onVerified,
-  onBack,
-}: {
-  email: string;
-  onVerified: () => void;
-  onBack: () => void;
-}) {
-  const domainCheck = useMemo(() => checkCollegeDomain(email), [email]);
-  const [digits, setDigits] = useState(['', '', '', '', '', '']);
-  const [error, setError] = useState('');
-  const [resent, setResent] = useState(false);
-
-  const code = digits.join('');
-
-  const handleDigitChange = (index: number, value: string) => {
-    const clean = value.replace(/\D/g, '').slice(-1);
-    setDigits((prev) => {
-      const next = [...prev];
-      next[index] = clean;
-      return next;
-    });
-    setError('');
-    if (clean && index < 5) {
-      const nextInput = document.getElementById(`otp-digit-${index + 1}`);
-      nextInput?.focus();
-    }
-  };
-
-  const handleVerify = () => {
-    if (code.length < 6) {
-      setError('Enter all 6 digits of your verification code.');
-      return;
-    }
-    if (code !== DEMO_OTP_CODE) {
-      setError(`Invalid code. For this demo, use ${DEMO_OTP_CODE}.`);
-      return;
-    }
-    onVerified();
-  };
-
-  return (
-    <div className="verification-card otp-card">
-      <div className="verification-icon"><Mail size={22} /></div>
-      <h3>Verify your college email</h3>
-      <p>
-        We sent a 6-digit OTP to <strong>{email || 'you@northbridge.edu'}</strong>.
-      </p>
-      <div className={`domain-status-pill ${domainCheck.valid ? 'valid' : 'invalid'}`}>
-        {domainCheck.valid ? <ShieldCheck size={14} /> : <X size={14} />}
-        <span>
-          {domainCheck.valid
-            ? `Allowlisted domain: ${domainCheck.domain}`
-            : `Domain not in allowlist: ${domainCheck.domain || 'unknown'}`}
-        </span>
-      </div>
-      <div className="otp-inputs" role="group" aria-label="6-digit OTP">
-        {digits.map((digit, index) => (
-          <input
-            key={index}
-            id={`otp-digit-${index}`}
-            type="text"
-            inputMode="numeric"
-            maxLength={1}
-            value={digit}
-            onChange={(e) => handleDigitChange(index, e.target.value)}
-            aria-label={`Digit ${index + 1}`}
-          />
-        ))}
-      </div>
-      <div className="otp-demo-hint">
-        Demo code: <code>{DEMO_OTP_CODE}</code>{' '}
-        <button type="button" onClick={() => setDigits(DEMO_OTP_CODE.split(''))}>Auto-fill</button>
-      </div>
-      {error && <p className="otp-error">{error}</p>}
-      <div className="otp-actions">
-        <Button onClick={handleVerify}>Verify & continue <CheckCircle2 size={15} /></Button>
-        <div className="otp-footer-links">
-          <button type="button" onClick={() => setResent(true)}>
-            {resent ? 'OTP resent ✓' : 'Resend code'}
-          </button>
-          <button type="button" onClick={onBack}>Change email</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function DomainAllowlistCard({ email }: { email: string }) {
-  const { valid, domain } = checkCollegeDomain(email);
-  return (
-    <Card className="feature-subcard">
-      <div className="card-heading">
-        <div>
-          <span className="card-eyebrow">Verification status</span>
-          <h3>College domain allowlist</h3>
-        </div>
-        <Badge tone={valid ? 'cream' : 'pink'} dot>
-          {valid ? 'Verified campus' : 'Pending check'}
-        </Badge>
-      </div>
-      <p className="muted-copy">
-        Signed in as <strong>{email}</strong> ({domain || 'unknown domain'}).
-      </p>
-      <div className="allowlist-chips">
-        {ALLOWED_COLLEGE_DOMAINS.map((allowed) => (
-          <span key={allowed} className={`allowlist-chip ${domain === allowed ? 'current' : ''}`}>
-            {domain === allowed && <Check size={12} />} @{allowed}
-          </span>
-        ))}
-      </div>
-    </Card>
-  );
-}
+export { DomainAllowlistCard } from '@/auth/DomainAllowlistCard';
 
 const ALL_LANGUAGES = ['English', 'Hindi', 'Spanish', 'French', 'German', 'Mandarin', 'Tamil', 'Bengali', 'Japanese'];
 const LANG_KEY = 'xchange-language-prefs';

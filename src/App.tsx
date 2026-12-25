@@ -2,14 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
   CircleAlert, CircleHelp, Clock3, Code2, Coins, Compass, Copy, Download, Edit3, ExternalLink, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
-  Link as LinkIcon, ListFilter, Lock, LogOut, Mail, MapPin, Menu, MessageCircle, MessageSquare, Mic, Mic2, MicOff, MoreHorizontal, NotebookPen, PenTool, PhoneOff,
+  Link as LinkIcon, ListFilter, Lock, LogOut, MapPin, Menu, MessageCircle, MessageSquare, Mic, Mic2, MicOff, MoreHorizontal, NotebookPen, PenTool, PhoneOff,
   Plus, RefreshCw, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, SlidersHorizontal, Sparkles, Star, Target, ThumbsUp, Trophy, Upload, UserRound, Users, Video, VideoOff, WalletCards, X, Zap,
 } from 'lucide-react';
 import { Avatar, AVAILABILITY_STORAGE_KEY, Badge, BountyCard, Button, CALENDAR_DAYS, CALENDAR_SLOTS, Card, EmptyState, FavoriteButton, formatAvailabilitySummary, Kicker, loadAvailability, Logo, Modal, OverlappingCalendar, PageTitle, ProgressBar, SectionHeading, Stars, StudentCard, StudyBuddyCard, StudyBuddyOrbitPicker, useFavorites, WeeklyCalendar } from '@/components';
 import { AdminDashboard } from '@/Admin';
 import { WorldIcon, type WorldIconName } from '@/WorldIcon';
+import { AuthPage } from '@/auth/AuthPages';
+import { useAuth } from '@/auth/AuthProvider';
+import { getRouteAccess } from '@/auth/routeAccess';
+import { workspaceAccount } from '@/auth/workspaceAccount';
+import { supabase } from '@/lib/supabase';
 import {
-  CollegeOtpVerification,
   DomainAllowlistCard,
   IntroVideoCard,
   LanguagePreferenceCard,
@@ -157,7 +161,7 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
 function DemoRoleSwitcher({ role, onSwitch, compact = false }: { role: DemoRole; onSwitch: (next: DemoRole) => void; compact?: boolean }) {
   return (
     <div className={`demo-switcher ${compact ? 'compact' : ''}`} role="group" aria-label="Switch demo account">
-      <span className="demo-switcher-label">Demo view</span>
+      <span className="demo-switcher-label">Workspace view</span>
       <div className="demo-switcher-pills">
         <button
           type="button"
@@ -165,7 +169,7 @@ function DemoRoleSwitcher({ role, onSwitch, compact = false }: { role: DemoRole;
           aria-pressed={role === 'learner'}
           onClick={() => onSwitch('learner')}
         >
-          <span>Jordan</span>
+          <span>Learner</span>
           <small>Learner</small>
         </button>
         <button
@@ -174,7 +178,7 @@ function DemoRoleSwitcher({ role, onSwitch, compact = false }: { role: DemoRole;
           aria-pressed={role === 'tutor'}
           onClick={() => onSwitch('tutor')}
         >
-          <span>Maya</span>
+          <span>Tutor</span>
           <small>Tutor</small>
         </button>
       </div>
@@ -199,6 +203,7 @@ function SidebarNavContent({
   onSwitchRole: (role: DemoRole) => void;
   onNavigate?: () => void;
 }) {
+  const auth = useAuth();
   const handleNav = (target: string) => {
     go(target);
     onNavigate?.();
@@ -235,7 +240,7 @@ function SidebarNavContent({
         <Avatar initials={account.initials} tone={account.role === 'learner' ? 'cream' : 'pink'} />
         <div>
           <strong>{account.name}</strong>
-          <span>{account.role === 'learner' ? 'Learner demo' : 'Tutor demo'} · {account.year}</span>
+          <span>{account.role === 'learner' ? 'Learner' : 'Tutor'} · {account.year}</span>
         </div>
       </div>
       <DemoRoleSwitcher role={account.role} onSwitch={(next) => { onSwitchRole(next); onNavigate?.(); }} />
@@ -249,10 +254,10 @@ function SidebarNavContent({
           <div className="streak-icon"><Zap size={16} fill="currentColor" /></div>
           <div><strong>4 day streak</strong><span>Keep the momentum</span></div>
         </div>
-        <button className="side-link" onClick={() => handleNav('/admin')}>
+        {auth.session?.user.app_metadata.role === 'admin' && <button className="side-link" onClick={() => handleNav('/admin')}>
           <ShieldCheck size={17} />
           <span>Admin view</span>
-        </button>
+        </button>}
       </div>
     </>
   );
@@ -293,6 +298,7 @@ function AppHeader({
   onOpenMobileMenu: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const [search, setSearch] = useState('');
   return (
     <header className="app-header">
@@ -313,7 +319,7 @@ function AppHeader({
           type="button"
           className="header-role-chip"
           onClick={() => onSwitchRole(account.role === 'learner' ? 'tutor' : 'learner')}
-          title={`Switch to ${account.role === 'learner' ? 'Maya Shah (Tutor)' : 'Jordan Davis (Learner)'}`}
+          title={`Switch to ${account.role === 'learner' ? 'Tutor' : 'Learner'} view`}
         >
           <span className="role-dot" />
           <span>{account.name.split(' ')[0]} · {account.role === 'learner' ? 'Learner' : 'Tutor'}</span>
@@ -337,11 +343,16 @@ function AppHeader({
               </div>
             </div>
             <button onClick={() => { onSwitchRole(account.role === 'learner' ? 'tutor' : 'learner'); setOpen(false); }}>
-              <RotateCcw size={15} /> Switch to {account.role === 'learner' ? 'Maya (Tutor)' : 'Jordan (Learner)'}
+              <RotateCcw size={15} /> Switch to {account.role === 'learner' ? 'Tutor' : 'Learner'} view
             </button>
             <button onClick={() => { go('/profile'); setOpen(false); }}><UserRound size={15} /> My profile</button>
             <button onClick={() => { go('/settings'); setOpen(false); }}><SettingsIcon size={15} /> Settings</button>
-            <button className="danger-link" onClick={() => { go('/'); setOpen(false); }}><LogOut size={15} /> Log out</button>
+            <button className="danger-link" onClick={async () => {
+              const { error } = await supabase.auth.signOut();
+              if (error) { setLogoutError(error.message); return; }
+              setLogoutError(''); setOpen(false); go('/');
+            }}><LogOut size={15} /> Log out</button>
+            {logoutError && <p role="alert" className="otp-error">{logoutError}</p>}
           </div>
         )}
       </div>
@@ -475,6 +486,7 @@ function Explore({
   toast: ToastState | null;
   onDismissToast: () => void;
 }) {
+  const auth = useAuth();
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [category, setCategory] = useState('All skills');
   const [level, setLevel] = useState('All levels');
@@ -498,7 +510,12 @@ function Explore({
                   onToggle={() => onToggleFavorite(student)}
                 />
               }
-              onRequest={() => setRequest(student)}
+              onRequest={() => {
+                if (!auth.verified) {
+                  sessionStorage.setItem('xchange-auth-next', '/explore');
+                  go('/login');
+                } else setRequest(student);
+              }}
               onView={() => go(`/profile/${student.id}`)}
             />
           ))}
@@ -899,12 +916,6 @@ function RequestModal({
 
 function HowItWorks() {
   return <PublicLayout><div className="public-page how-page"><div className="center-hero"><Kicker>Learning, made reciprocal</Kicker><h1>Make progress <em>together.</em></h1><p>Xchange is a simple loop: share what you know, get help where you need it, and make campus feel a little more connected.</p><div className="hero-actions"><Button size="lg" onClick={() => go('/signup')}>Join Xchange <ArrowRight size={16} /></Button></div></div><div className="how-story"><div className="story-card story-cream"><span>01</span><h2>Start with<br /><em>what you know.</em></h2><p>Everyone has something worth sharing. Add your skills, your level, and the kind of learner you are.</p></div><div className="story-card story-cola"><span>02</span><h2>Follow the<br /><em>good energy.</em></h2><p>Our matching view brings the right people together, based on complementary goals and shared time.</p></div><div className="story-card story-pink"><span>03</span><h2>Keep the<br /><em>loop moving.</em></h2><p>Teach, learn, earn points, and build a reputation for being the person people can count on.</p></div></div><section className="safety-banner" id="safety"><div className="safety-icon"><ShieldCheck size={28} /></div><div><Kicker>Designed for real campus life</Kicker><h2>Warm, but never careless.</h2><p>College verification, public meeting spots, delayed two-sided ratings, and a clear reliability system help keep every swap respectful.</p></div><Button variant="outline" onClick={() => go('/signup')}>Read our safety promise <ArrowRight size={15} /></Button></section></div></PublicLayout>;
-}
-
-function Auth({ mode }: { mode: 'login' | 'signup' }) {
-  const [submitted, setSubmitted] = useState(false);
-  const [email, setEmail] = useState('jordan@northbridge.edu');
-  return <div className="auth-shell"><div className="auth-visual"><div className="auth-visual-top"><Logo light /><span>For students, by students.</span></div><div className="auth-visual-copy"><Kicker>Campus is full of teachers</Kicker><h1>Bring your next <em>breakthrough</em> closer.</h1><p>One good conversation can change the way you see a problem.</p></div><div className="auth-quote"><span>“</span><p>The fastest way to learn is to find someone who remembers being where you are.</p><small>Xchange</small></div></div><div className="auth-form-side"><button className="back-button" onClick={() => go('/')}><ArrowLeft size={16} /> Back to home</button><div className="auth-form-wrap"><div className="mobile-auth-logo"><Logo /></div><Kicker>{mode === 'login' ? 'Welcome back' : 'Start your profile'}</Kicker><h1>{mode === 'login' ? 'Good to see you again.' : 'Make your first swap.'}</h1><p className="auth-sub">{mode === 'login' ? 'Pick up where you left off.' : 'Use your college email to join your campus learning network.'}</p>{submitted ? <CollegeOtpVerification email={email} onVerified={() => go('/dashboard')} onBack={() => setSubmitted(false)} /> : <form className="auth-form" onSubmit={(event) => { event.preventDefault(); setSubmitted(true); }}><label className="field-label">College email</label><div className="input-with-icon"><Mail size={16} /><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@college.edu" /></div>{mode === 'signup' && <><label className="field-label">Your name</label><div className="input-with-icon"><UserRound size={16} /><input required placeholder="What should we call you?" /></div></>}<label className="field-label">Password <span>{mode === 'login' && <button type="button" className="field-link">Forgot password?</button>}</span></label><div className="input-with-icon"><Lock size={16} /><input type="password" required placeholder="At least 8 characters" /></div><Button type="submit" size="lg">{mode === 'login' ? 'Log in' : 'Create my profile'} <ArrowRight size={16} /></Button><div className="auth-divider"><span>or</span></div><Button variant="outline" size="lg" onClick={() => setSubmitted(true)}>Continue with demo account</Button></form>}<p className="auth-switch">{mode === 'login' ? 'New to Xchange?' : 'Already have an account?'} <button onClick={() => go(mode === 'login' ? '/signup' : '/login')}>{mode === 'login' ? 'Create an account' : 'Log in'}</button></p><p className="auth-note"><ShieldCheck size={14} /> College domain allowlist & OTP verification (Demo code: 482910)</p></div></div></div>;
 }
 
 function Dashboard({
@@ -4133,9 +4144,7 @@ function Profile({
 }) {
   const own = !id || id === 'me' || Number(id) === account.id;
   const student = own
-    ? account.role === 'tutor'
-      ? students.find((item) => item.id === account.id) || students[0]
-      : { id: 0, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'Frontend builder & curious generalist', rating: 4.8, sessions: 21, points: pointsBalance, tier: 'Trusted learner', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: 'cola' as const }
+    ? { id: account.id, name: account.name, initials: account.initials, branch: account.branch, year: account.year, college: account.college, role: 'College student', rating: 0, sessions: 0, points: pointsBalance, tier: 'Student', skills: ['React & TypeScript', 'Data structures'], wants: ['Figma product design', 'Public speaking'], availability: 'Tue, Thu · Evenings', verified: true, accent: account.accent }
     : students.find((item) => item.id === Number(id)) || students[0];
   const partnerContract = !own ? contracts.find((item) => item.partnerId === String(student.id)) : undefined;
   const ownActiveStreaks = own ? contracts.filter((item) => item.streakActive).length : 0;
@@ -4158,6 +4167,7 @@ function NotificationsPage() {
 function NotificationIcon({ name }: { name: string }) { const icons: Record<string, React.ReactNode> = { CalendarCheck: <CalendarCheck size={17} />, Sparkles: <Sparkles size={17} />, MessageCircle: <MessageCircle size={17} />, Coins: <Coins size={17} /> }; return icons[name] || <Bell size={17} />; }
 
 function SettingsPage() {
+  const { session } = useAuth();
   const initialTabParam = new URLSearchParams(window.location.search).get('tab');
   const [activeTab, setActiveTab] = useState<'account' | 'privacy' | 'notifications' | 'connected' | 'blocked'>(
     initialTabParam === 'connected' ? 'connected' : 'account'
@@ -4303,8 +4313,8 @@ function SettingsPage() {
                   <Badge tone="pink">Saved privately</Badge>
                 </div>
                 <div className="settings-fields">
-                  <label className="field-label">Display name<input className="field" defaultValue="Jordan Davis" /></label>
-                  <label className="field-label">College email<input className="field" defaultValue="jordan@northbridge.edu" disabled /></label>
+                  <label className="field-label">Display name<input className="field" defaultValue={session?.user.user_metadata.full_name || session?.user.user_metadata.name || ''} /></label>
+                  <label className="field-label">College email<input className="field" defaultValue={session?.user.email || ''} disabled /></label>
                   <label className="field-label">Course & year<select className="field"><option>Computer Science · 3rd year</option><option>Computer Science · 4th year</option></select></label>
                   <label className="field-label">Learning mode<select className="field"><option>Online or public campus spaces</option><option>Online only</option><option>Campus only</option></select></label>
                 </div>
@@ -4313,7 +4323,7 @@ function SettingsPage() {
                   <Button onClick={() => setSaved(true)}>Save changes</Button>
                 </div>
               </Card>
-              <DomainAllowlistCard email="jordan@northbridge.edu" />
+              <DomainAllowlistCard email={session?.user.email || ''} />
               <LanguagePreferenceCard />
               <Card className="settings-card danger-card">
                 <div>
@@ -4338,7 +4348,7 @@ function Admin() {
   return <AdminDashboard onExit={() => go('/dashboard')} />;
 }
 
-function App() {
+function WorkspaceApp() {
   const path = usePath();
   const [role, setRole] = useState<DemoRole>(() => getCurrentRole());
   const [, setDataVersion] = useState(0);
@@ -4389,7 +4399,8 @@ function App() {
     }
   };
 
-  const account = getDemoAccount(role);
+  const auth = useAuth();
+  const account = auth.session ? workspaceAccount(auth.session.user, role) : getDemoAccount(role);
   const accountSessions = listSessionsForAccount(account);
   const pendingCount = accountSessions.filter((session) => session.status === 'Pending').length;
   const pointsBalance = getPointsBalance();
@@ -4495,8 +4506,8 @@ function App() {
     );
   }
   if (path === '/how-it-works') return <HowItWorks />;
-  if (path === '/login') return <Auth mode="login" />;
-  if (path === '/signup') return <Auth mode="signup" />;
+
+
   if (path === '/admin') return <Admin />;
   const content =
     path === '/dashboard' ? (
@@ -4643,6 +4654,30 @@ function App() {
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </AppLayout>
   );
+}
+
+function App() {
+  const path = usePath();
+  const auth = useAuth();
+  const { action, mode } = getRouteAccess(path, {
+    ready: auth.ready, verified: auth.verified, recovery: auth.recovery,
+    role: auth.session?.user.app_metadata.role
+  });
+  useEffect(() => {
+    if (action === 'reset') {
+      go('/reset-password');
+    } else if (action === 'login') {
+      sessionStorage.setItem('xchange-auth-next', path + window.location.search);
+      go('/login');
+    }
+  }, [action, path]);
+  if (action === 'loading' || action === 'reset') return <div className="auth-loading" role="status">Checking your session…</div>;
+  if (action === 'login') return <div className="auth-loading" role="status">Opening login…</div>;
+  if (mode) return <AuthPage key={mode} mode={mode} navigate={go} />;
+  if (action === 'denied') {
+    return <div className="auth-loading"><p>Administrator access is required.</p><Button onClick={() => go('/dashboard')}>Back to dashboard</Button></div>;
+  }
+  return <WorkspaceApp />;
 }
 
 export default App;

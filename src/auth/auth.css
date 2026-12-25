@@ -1,0 +1,17 @@
+.auth-loading {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--cola);
+  background: var(--soft);
+}
+.auth-form .field { margin-top: 0; }
+.auth-form .otp-inputs { gap: clamp(4px, 1.5vw, 8px); }
+.auth-form .otp-inputs input { width: min(40px, 12vw); border-radius: 5px; }
+.auth-form .otp-error, .auth-form-wrap .otp-error { font-size: 13px; line-height: 1.5; }
+.auth-feedback { color: var(--green); font-size: 13px; line-height: 1.5; }
+.auth-form-wrap .otp-footer-links { margin-top: 16px; flex-wrap: wrap; }
+.auth-form-wrap .otp-footer-links button:disabled { opacity: .6; cursor: not-allowed; }
