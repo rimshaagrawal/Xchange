@@ -8,6 +8,7 @@ import {
   Video,
 } from 'lucide-react';
 import { Avatar, Badge, Button, Card } from '@/components';
+import { playSound } from '@/audio/soundManager';
 
 export { DomainAllowlistCard } from '@/auth/DomainAllowlistCard';
 
@@ -35,6 +36,7 @@ export function LanguagePreferenceCard() {
     setSaved(true);
     try {
       localStorage.setItem(LANG_KEY, JSON.stringify(next));
+      playSound('success');
     } catch {
       // ignore
     }

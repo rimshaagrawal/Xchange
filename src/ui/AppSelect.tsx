@@ -1,6 +1,7 @@
 import { Children, isValidElement, useId, useLayoutEffect, useRef, useState, type SelectHTMLAttributes, type OptionHTMLAttributes } from 'react';
 import GlideSelect, { type GlideSelectOption } from '@/vendor/react-bits/GlideSelect/GlideSelect';
 import './select.css';
+import { playSound } from '@/audio/soundManager';
 
 /** Keeps the native form value and existing change handlers while presenting Glide Select. */
 export function AppSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -54,7 +55,9 @@ export function AppSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
       ariaLabel={ariaLabel || 'Select option'} ariaLabelledby={labelledBy || (!ariaLabel ? labelId : undefined)}
       ariaDescribedby={describedBy} accentColor="#396442" surfaceColor="#f4eddb"
       highlightColor="#d4e2b9" textColor="#304832" radius={6} size="md" menuWidth={340}
+      onOpenChange={open => playSound(open ? 'menuOpen' : 'menuClose')}
       onChange={next => {
+        playSound('tabSelect');
         const select = native.current;
         if (!select) return;
         select.value = next;

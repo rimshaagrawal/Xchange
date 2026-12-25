@@ -1,0 +1,22 @@
+.sound-toggle {
+  display: inline-grid; place-items: center; flex: 0 0 auto; width: 36px; height: 36px;
+  border: 1px solid #a8ae91; border-radius: 6px; background: #f4eddb; color: #49634b;
+  box-shadow: inset 0 1px 0 #fff8e7, 0 2px 0 #b9b198; cursor: pointer;
+}
+.sound-toggle--on { background: #d4e2b9; color: #315938; border-color: #829a6e; }
+.sound-toggle span { display: inline-flex; animation: sound-switch-in .18s ease-out; }
+.sound-toggle:focus-visible { outline: 2px solid #496b42; outline-offset: 3px; }
+@keyframes sound-switch-in { from { opacity: .5; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+.public-shell .landing-nav { grid-template-columns: max-content minmax(0, 1fr) max-content max-content; }
+.landing-nav > .sound-toggle { grid-column: 4; grid-row: 1; }
+.landing-nav > .mobile-menu { grid-column: 3; grid-row: 1; }
+@media (max-width: 900px) {
+  .public-shell .landing-nav { grid-template-columns: minmax(0, 1fr) max-content max-content; gap: 12px; }
+  .landing-nav > .sound-toggle { grid-column: 2; }
+  .landing-nav > .mobile-menu { grid-column: 3; }
+  .app-header .header-actions { gap: 8px; }
+  .admin-top > div > .sound-toggle { display: inline-grid; }
+}
+.auth-shell > .sound-toggle { position: absolute; top: 16px; right: 16px; z-index: 2; }
+.auth-shell { position: relative; }
+@media (prefers-reduced-motion: reduce) { .sound-toggle span { animation: none; } }

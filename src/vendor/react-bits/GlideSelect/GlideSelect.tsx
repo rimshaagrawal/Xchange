@@ -18,6 +18,7 @@ export interface GlideSelectProps {
   value?: string;
   defaultValue?: string;
   onChange?: (value: string, option: GlideSelectOption) => void;
+  onOpenChange?: (open: boolean) => void;
   placeholder?: string;
   showTags?: boolean;
   accentColor?: string;
@@ -68,6 +69,7 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
   value,
   defaultValue,
   onChange,
+  onOpenChange,
   placeholder = 'Select…',
   showTags = true,
   accentColor = '#f5f5f5',
@@ -182,8 +184,10 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
     instant.current = viaKey;
     setActive(selected >= 0 ? selected : viaKey ? 0 : null);
     setPhase('open');
+    onOpenChange?.(true);
   };
   const close = (mode: 'instant' | 'pop') => {
+    if (phase === 'open') onOpenChange?.(false);
     setActive(null);
     clearTimeout(closeTimer.current);
     const el = menuRef.current;

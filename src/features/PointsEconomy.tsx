@@ -12,6 +12,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Badge, Button, Card, ProgressBar } from '@/components';
+import { playSound } from '@/audio/soundManager';
 
 const TIER_RULES = [
   { name: 'Rising tutor', minRating: '4.0+', minRate: 15, maxRate: 30, bonus: '+5 pts / 5★ session' },
@@ -67,6 +68,7 @@ export function PointsEconomyPanel({
     setRateSaved(true);
     try {
       localStorage.setItem(PRICING_STORAGE_KEY, JSON.stringify({ tier: nextTier, rate: nextRate }));
+      playSound('success');
     } catch {
       // ignore
     }

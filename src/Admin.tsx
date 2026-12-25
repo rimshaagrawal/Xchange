@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AppSelect } from '@/ui/AppSelect';
+import { SoundToggle } from '@/audio/SoundContext';
 import {
   AlertTriangle,
   ArrowRight,
@@ -382,6 +383,7 @@ export function AdminDashboard({ onExit }: { onExit: () => void }) {
       <div className="admin-top">
         <Logo />
         <div>
+          <SoundToggle />
           <Badge tone="cream"><ShieldCheck size={13} /> Admin workspace</Badge>
           <button onClick={onExit}>Return to student view <ArrowRight size={14} /></button>
         </div>

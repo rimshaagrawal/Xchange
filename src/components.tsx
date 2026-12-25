@@ -4,6 +4,7 @@ import type { BountyItem, Session, Student, StudyBuddyContract } from '@/data/mo
 import { WorldIcon } from '@/WorldIcon';
 import SpotlightCard from '@/vendor/react-bits/SpotlightCard/SpotlightCard';
 import { useMotionPreferences } from '@/motion/preferences';
+import { playSound } from '@/audio/soundManager';
 
 type Tone = 'cola' | 'pink' | 'cream' | 'dark' | 'white';
 
@@ -50,9 +51,18 @@ export function Stars({ rating }: { rating: number }) {
 
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDivElement>(null);
+  const mounted = useRef(false);
   const titleId = useId();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useEffect(() => {
+    mounted.current = true;
+    playSound('chestOpen');
+    return () => {
+      mounted.current = false;
+      queueMicrotask(() => { if (!mounted.current) playSound('chestClose'); });
+    };
+  }, []);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
@@ -328,7 +338,7 @@ export function WeeklyCalendar({
                     aria-selected={selected}
                     aria-label={`${day.label} at ${time} ${selected ? 'available' : 'unavailable'}`}
                     className={`calendar-slot ${selected ? 'selected' : ''}`}
-                    onClick={() => onToggleSlot(slotKey)}
+                    onClick={() => { playSound('tabSelect'); onToggleSlot(slotKey); }}
                   >
                     {selected ? (
                       <span className="slot-available-label"><Check size={12} /> Open</span>
@@ -408,7 +418,7 @@ export function OverlappingCalendar({
                     aria-label={`${day.label} at ${time}: ${cell?.reason || status}`}
                     title={cell?.reason || status}
                     className={`calendar-slot overlap-cell status-${status} ${isSelected ? 'selected' : ''}`}
-                    onClick={() => isOverlap && onSelectSlot(slotKey)}
+                    onClick={() => { if (isOverlap && !isSelected) { playSound('tabSelect'); onSelectSlot(slotKey); } }}
                   >
                     {isSelected ? (
                       <span className="slot-available-label"><Check size={12} /> Picked</span>

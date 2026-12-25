@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { normalizeEmail } from '@/lib/collegeEmail';
 import { requestPasswordReset, resendSignupCode, signInCollege, signUpCollege, updatePassword, verifySignupCode } from '@/auth/authGateway';
 import { useAuth } from '@/auth/AuthProvider';
+import { SoundToggle } from '@/audio/SoundContext';
 import './auth.css';
 
 type Mode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
@@ -16,7 +17,7 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }
 
-export function AuthPage({ mode, navigate }: { mode: Mode; navigate: (path: string) => void }) {
+export function AuthPage({ mode, navigate, embedded = false }: { mode: Mode; navigate: (path: string) => void; embedded?: boolean }) {
   const auth = useAuth();
   const [email, setEmail] = useState(() => mode === 'verify' ? sessionStorage.getItem(pendingKey) || '' : '');
   const [password, setPassword] = useState('');
@@ -134,6 +135,7 @@ export function AuthPage({ mode, navigate }: { mode: Mode; navigate: (path: stri
     verify: 'Verify your college email.', forgot: 'Reset your password.', reset: 'Choose a new password.'
   };
   return <div className="auth-shell">
+    {!embedded && <SoundToggle />}
     <div className="auth-visual">
       <div className="auth-visual-top"><Logo light /><span>For students, by students.</span></div>
       <div className="auth-visual-copy"><Kicker>Campus is full of teachers</Kicker>

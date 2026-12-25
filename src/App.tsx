@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppSelect } from '@/ui/AppSelect';
+import { SoundToggle } from '@/audio/SoundContext';
+import { playSound } from '@/audio/soundManager';
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Award, Bell, Bookmark, BookOpen, BrainCircuit, Calendar, CalendarCheck, Check, ChevronDown, ChevronRight,
   CircleAlert, CircleHelp, Clock3, Code2, Coins, Compass, Copy, Download, Edit3, ExternalLink, FileText, Filter, Flag, Flame, Heart, Home, Image, Info, Laptop, Lightbulb,
@@ -134,6 +136,7 @@ const navGroups = [
 ];
 
 function go(path: string) {
+  if (path === '/profile' || path.startsWith('/profile/')) playSound('chestOpen');
   window.history.pushState({}, '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));
   window.scrollTo(0, 0);
@@ -150,6 +153,7 @@ type LandingAuthMode = 'login' | 'signup';
 function LandingNav({ onAuth }: { onAuth?: (mode: LandingAuthMode) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return <nav className="landing-nav"><Logo /><div className="landing-links"><button onClick={() => go('/how-it-works')}>How it works</button><button onClick={() => go('/explore')}>Explore skills</button><button onClick={() => go('/communities')}>Communities</button><button onClick={() => go('/how-it-works#safety')}>About</button></div><div className="landing-nav-actions"><button className="text-button" onClick={() => onAuth ? onAuth('login') : go('/login')}>Log in</button><Button size="sm" onClick={() => onAuth ? onAuth('signup') : go('/signup')}>Get started <ArrowRight size={15} /></Button></div>
+    <SoundToggle />
     <button className="mobile-menu" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button>
     {menuOpen && <div className="public-mobile-links">{[
       ['How it works', '/how-it-works'], ['Explore skills', '/explore'], ['Communities', '/communities'],
@@ -307,6 +311,7 @@ function AppHeader({
         <form className="header-search" onSubmit={(event) => { event.preventDefault(); go('/explore?q=' + encodeURIComponent(search.trim())); }}>
           <Search size={16} /><input aria-label="Search skills and players" placeholder="Search players, skills..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </form>
+        <SoundToggle />
         <button className="header-icon" onClick={() => go('/notifications')} aria-label="Notifications"><Bell size={18} /><span className="notification-dot" /></button>
         <button ref={accountTrigger} className="header-avatar" onClick={() => setOpen(!open)} aria-label="Account menu" aria-expanded={open} aria-controls={open ? 'account-dropdown' : undefined}>
           <Avatar initials={account.initials} tone={account.accent} size="sm" />
@@ -417,7 +422,7 @@ function Landing() {
     if (path !== '/') go(path);
   }, []);
   const [activeCategory, setActiveCategory] = useState('Programming');
-  return <><PublicLayout onAuth={setAuthMode}><section className="hero"><div className="hero-copy"><Kicker>Peer learning, reimagined</Kicker><h1>Your skills are someone else’s <em><GradientText colors={["#304c33", "#62447c", "#304c33"]} animationSpeed={12}>next breakthrough.</GradientText></em></h1><p>Xchange makes it easy to learn from the people around you, share what you know, and build a stronger campus together.</p><ClickSpark sparkColor={["#78a94d", "#9a75c7"]} sparkSize={6} sparkRadius={18} sparkCount={6} duration={320} shape="dot" disabled={!motion || !finePointer} style={{ width: "fit-content", height: "auto" }}><div className="hero-actions"><Button size="lg" onClick={() => setAuthMode('signup')}>Start learning <ArrowRight size={17} /></Button><Button size="lg" variant="outline" onClick={() => go('/explore')}>Explore skills</Button></div></ClickSpark><div className="hero-proof"><div className="proof-avatars"><Avatar initials="AM" tone="cream" size="sm" /><Avatar initials="MS" tone="pink" size="sm" /><Avatar initials="IR" tone="cola" size="sm" /><Avatar initials="ZK" tone="cream" size="sm" /></div><span><strong>2,400+</strong> students learning together</span></div></div><div className="hero-art"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-card art-main-card"><div className="art-card-top"><span className="art-spark"><Sparkles size={15} /></span><span>Today’s exchange</span><MoreHorizontal size={16} /></div><div className="art-exchange"><div><Avatar initials="JD" tone="cola" size="lg" /><strong>You</strong><span>React & TS</span></div><div className="exchange-arrow"><ArrowRight size={20} /><span>+45 pts</span></div><div><Avatar initials="MS" tone="pink" size="lg" /><strong>Maya</strong><span>Figma design</span></div></div><div className="art-status"><Check size={14} /> Session matched · Wed 4:30 PM</div></div><div className="floating-note note-points"><div className="note-icon"><Coins size={17} /></div><div><strong>+45 points</strong><span>Just earned</span></div></div><div className="floating-note note-match"><div className="match-ring">94%</div><div><strong>Great match</strong><span>Based on your goals</span></div></div><div className="art-sticker"><span>LEARN</span><span>SHARE</span><span>GROW</span></div></div></section><section className="trust-strip"><span>Learning is better together</span><div><span><ShieldCheck size={16} /> College-verified</span><span><Users size={16} /> 2,400+ learners</span><span><Star size={16} /> 4.9 average rating</span></div></section><Reveal><section className="how-section section-pad"><div className="section-intro"><Kicker>How the swap works</Kicker><h2>Give a little.<br /><em>Get a lot back.</em></h2><p>Your time and knowledge have value. Xchange turns both into momentum.</p><Button variant="outline" onClick={() => go('/how-it-works')}>See how it works <ArrowRight size={15} /></Button></div><div className="steps-grid">{[{ n: '01', title: 'Create your profile', text: 'Tell us what you can teach and what you want to learn.' }, { n: '02', title: 'Find your match', text: 'Meet students with complementary skills and shared availability.' }, { n: '03', title: 'Book a session', text: 'Pick a time, choose a format, and learn without the awkwardness.' }, { n: '04', title: 'Learn & earn', text: 'Share your knowledge, earn points, and keep the cycle moving.' }].map((step) => <div className="step" key={step.n}><span className="step-number">{step.n}</span><div className="step-line" /><h3>{step.title}</h3><p>{step.text}</p></div>)}</div></section></Reveal><Reveal><section className="skills-section section-pad"><div className="section-title-centered"><Kicker>Find your next thing</Kicker><h2>Curiosity has no major.</h2><p>Explore what students are sharing across campus right now.</p></div><div className="category-tabs">{['Programming', 'Design', 'AI & ML', 'Business', 'Languages', 'Music'].map((category) => <button key={category} className={activeCategory === category ? 'active' : ''} onClick={() => setActiveCategory(category)}>{category}</button>)}</div><div className="skill-pills">{skills.filter((skill) => skill.category === activeCategory).map((skill) => <button key={skill.id} onClick={() => go('/explore')} className={`skill-tile tile-${skill.color}`}><span>{skill.name}</span><ArrowUpRightIcon /></button>)}{skills.filter((skill) => skill.category === activeCategory).length === 0 && <button className="skill-tile tile-cream" onClick={() => go('/explore')}><span>Explore {activeCategory}</span><ArrowUpRightIcon /></button>}</div><div className="center-action"><Button variant="outline" onClick={() => go('/explore')}>Explore all skills <ArrowRight size={15} /></Button></div></section></Reveal><Reveal><section className="feature-section section-pad"><div className="feature-art"><div className="feature-circle" /><div className="feature-quote"><QuoteIcon /><p>“I taught one hour of DSA and got unstuck on my portfolio in return.”</p><span>— Aarav, Computer Science</span></div><div className="feature-tag"><Sparkles size={14} /> No money required</div></div><div className="feature-copy"><Kicker>The points economy</Kicker><h2>Knowledge is the best <em>currency.</em></h2><p>Every hour you teach adds points to your wallet. Spend them on the lessons you want, from people who know what you need next.</p><div className="economy-list"><div><span className="economy-number">01</span><div><strong>Teach what you know</strong><span>Set your skills and availability.</span></div></div><div><span className="economy-number">02</span><div><strong>Earn points, not likes</strong><span>Every helpful session moves you forward.</span></div></div><div><span className="economy-number">03</span><div><strong>Spend on your next leap</strong><span>Learn from the people who inspire you.</span></div></div></div><Button onClick={() => go('/wallet')}>See your wallet <ArrowRight size={15} /></Button></div></section></Reveal><Reveal><section className="testimonials section-pad"><div className="section-title-centered"><Kicker>Campus, made human</Kicker><h2>Small swaps. Big shifts.</h2></div><div className="testimonial-grid"><Card className="testimonial featured-testimonial"><div className="quote-mark">“</div><p>Xchange made asking for help feel like a fair exchange, not a favour. I got better at presentations and met my closest project partner.</p><div><Avatar initials="ZK" tone="cream" size="sm" /><span><strong>Zoya Khan</strong><small>Business Analytics · Year 3</small></span></div></Card><Card className="testimonial"><div className="quote-mark">“</div><p>I started with one React session. Now I have a weekly pod and 180 points to spend on design.</p><div><Avatar initials="AM" tone="pink" size="sm" /><span><strong>Aarav Mehta</strong><small>Computer Science · Year 3</small></span></div></Card><Card className="testimonial"><div className="quote-mark">“</div><p>The best part is learning from people who understand the exact context of being a student.</p><div><Avatar initials="MS" tone="cola" size="sm" /><span><strong>Maya Shah</strong><small>Visual Communication · Year 2</small></span></div></Card></div></section></Reveal><section className="cta-section"><div><Kicker>Make your next move count</Kicker><h2>There’s a whole campus<br /><em>waiting to learn with you.</em></h2><p>Start with one skill. Stay for the people.</p><Button size="lg" variant="dark" onClick={() => setAuthMode('signup')}>Create your free profile <ArrowRight size={17} /></Button></div><div className="cta-shape"><span>SWAP<br />SKILLS<br />GROW<br />TOGETHER</span></div></section></PublicLayout>{authMode && <Modal title="Account access" onClose={() => setAuthMode(null)}><div className="auth-dialog"><AuthPage key={authMode} mode={authMode} navigate={navigateAuth} /></div></Modal>}</>;
+  return <><PublicLayout onAuth={setAuthMode}><section className="hero"><div className="hero-copy"><Kicker>Peer learning, reimagined</Kicker><h1>Your skills are someone else’s <em><GradientText colors={["#304c33", "#62447c", "#304c33"]} animationSpeed={12}>next breakthrough.</GradientText></em></h1><p>Xchange makes it easy to learn from the people around you, share what you know, and build a stronger campus together.</p><ClickSpark sparkColor={["#78a94d", "#9a75c7"]} sparkSize={6} sparkRadius={18} sparkCount={6} duration={320} shape="dot" disabled={!motion || !finePointer} style={{ width: "fit-content", height: "auto" }}><div className="hero-actions"><Button size="lg" onClick={() => setAuthMode('signup')}>Start learning <ArrowRight size={17} /></Button><Button size="lg" variant="outline" onClick={() => go('/explore')}>Explore skills</Button></div></ClickSpark><div className="hero-proof"><div className="proof-avatars"><Avatar initials="AM" tone="cream" size="sm" /><Avatar initials="MS" tone="pink" size="sm" /><Avatar initials="IR" tone="cola" size="sm" /><Avatar initials="ZK" tone="cream" size="sm" /></div><span><strong>2,400+</strong> students learning together</span></div></div><div className="hero-art"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-card art-main-card"><div className="art-card-top"><span className="art-spark"><Sparkles size={15} /></span><span>Today’s exchange</span><MoreHorizontal size={16} /></div><div className="art-exchange"><div><Avatar initials="JD" tone="cola" size="lg" /><strong>You</strong><span>React & TS</span></div><div className="exchange-arrow"><ArrowRight size={20} /><span>+45 pts</span></div><div><Avatar initials="MS" tone="pink" size="lg" /><strong>Maya</strong><span>Figma design</span></div></div><div className="art-status"><Check size={14} /> Session matched · Wed 4:30 PM</div></div><div className="floating-note note-points"><div className="note-icon"><Coins size={17} /></div><div><strong>+45 points</strong><span>Just earned</span></div></div><div className="floating-note note-match"><div className="match-ring">94%</div><div><strong>Great match</strong><span>Based on your goals</span></div></div><div className="art-sticker"><span>LEARN</span><span>SHARE</span><span>GROW</span></div></div></section><section className="trust-strip"><span>Learning is better together</span><div><span><ShieldCheck size={16} /> College-verified</span><span><Users size={16} /> 2,400+ learners</span><span><Star size={16} /> 4.9 average rating</span></div></section><Reveal><section className="how-section section-pad"><div className="section-intro"><Kicker>How the swap works</Kicker><h2>Give a little.<br /><em>Get a lot back.</em></h2><p>Your time and knowledge have value. Xchange turns both into momentum.</p><Button variant="outline" onClick={() => go('/how-it-works')}>See how it works <ArrowRight size={15} /></Button></div><div className="steps-grid">{[{ n: '01', title: 'Create your profile', text: 'Tell us what you can teach and what you want to learn.' }, { n: '02', title: 'Find your match', text: 'Meet students with complementary skills and shared availability.' }, { n: '03', title: 'Book a session', text: 'Pick a time, choose a format, and learn without the awkwardness.' }, { n: '04', title: 'Learn & earn', text: 'Share your knowledge, earn points, and keep the cycle moving.' }].map((step) => <div className="step" key={step.n}><span className="step-number">{step.n}</span><div className="step-line" /><h3>{step.title}</h3><p>{step.text}</p></div>)}</div></section></Reveal><Reveal><section className="skills-section section-pad"><div className="section-title-centered"><Kicker>Find your next thing</Kicker><h2>Curiosity has no major.</h2><p>Explore what students are sharing across campus right now.</p></div><div className="category-tabs">{['Programming', 'Design', 'AI & ML', 'Business', 'Languages', 'Music'].map((category) => <button key={category} className={activeCategory === category ? 'active' : ''} onClick={() => setActiveCategory(category)}>{category}</button>)}</div><div className="skill-pills">{skills.filter((skill) => skill.category === activeCategory).map((skill) => <button key={skill.id} onClick={() => go('/explore')} className={`skill-tile tile-${skill.color}`}><span>{skill.name}</span><ArrowUpRightIcon /></button>)}{skills.filter((skill) => skill.category === activeCategory).length === 0 && <button className="skill-tile tile-cream" onClick={() => go('/explore')}><span>Explore {activeCategory}</span><ArrowUpRightIcon /></button>}</div><div className="center-action"><Button variant="outline" onClick={() => go('/explore')}>Explore all skills <ArrowRight size={15} /></Button></div></section></Reveal><Reveal><section className="feature-section section-pad"><div className="feature-art"><div className="feature-circle" /><div className="feature-quote"><QuoteIcon /><p>“I taught one hour of DSA and got unstuck on my portfolio in return.”</p><span>— Aarav, Computer Science</span></div><div className="feature-tag"><Sparkles size={14} /> No money required</div></div><div className="feature-copy"><Kicker>The points economy</Kicker><h2>Knowledge is the best <em>currency.</em></h2><p>Every hour you teach adds points to your wallet. Spend them on the lessons you want, from people who know what you need next.</p><div className="economy-list"><div><span className="economy-number">01</span><div><strong>Teach what you know</strong><span>Set your skills and availability.</span></div></div><div><span className="economy-number">02</span><div><strong>Earn points, not likes</strong><span>Every helpful session moves you forward.</span></div></div><div><span className="economy-number">03</span><div><strong>Spend on your next leap</strong><span>Learn from the people who inspire you.</span></div></div></div><Button onClick={() => go('/wallet')}>See your wallet <ArrowRight size={15} /></Button></div></section></Reveal><Reveal><section className="testimonials section-pad"><div className="section-title-centered"><Kicker>Campus, made human</Kicker><h2>Small swaps. Big shifts.</h2></div><div className="testimonial-grid"><Card className="testimonial featured-testimonial"><div className="quote-mark">“</div><p>Xchange made asking for help feel like a fair exchange, not a favour. I got better at presentations and met my closest project partner.</p><div><Avatar initials="ZK" tone="cream" size="sm" /><span><strong>Zoya Khan</strong><small>Business Analytics · Year 3</small></span></div></Card><Card className="testimonial"><div className="quote-mark">“</div><p>I started with one React session. Now I have a weekly pod and 180 points to spend on design.</p><div><Avatar initials="AM" tone="pink" size="sm" /><span><strong>Aarav Mehta</strong><small>Computer Science · Year 3</small></span></div></Card><Card className="testimonial"><div className="quote-mark">“</div><p>The best part is learning from people who understand the exact context of being a student.</p><div><Avatar initials="MS" tone="cola" size="sm" /><span><strong>Maya Shah</strong><small>Visual Communication · Year 2</small></span></div></Card></div></section></Reveal><section className="cta-section"><div><Kicker>Make your next move count</Kicker><h2>There’s a whole campus<br /><em>waiting to learn with you.</em></h2><p>Start with one skill. Stay for the people.</p><Button size="lg" variant="dark" onClick={() => setAuthMode('signup')}>Create your free profile <ArrowRight size={17} /></Button></div><div className="cta-shape"><span>SWAP<br />SKILLS<br />GROW<br />TOGETHER</span></div></section></PublicLayout>{authMode && <Modal title="Account access" onClose={() => setAuthMode(null)}><div className="auth-dialog"><AuthPage embedded key={authMode} mode={authMode} navigate={navigateAuth} /></div></Modal>}</>;
 }
 
 function ArrowUpRightIcon() { return <ArrowRight size={18} className="arrow-up-right" />; }
@@ -604,18 +609,22 @@ function RequestModal({
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (isSelf) {
+      playSound('error');
       setError('You cannot request a session with yourself.');
       return;
     }
     if (!learningGoal) {
+      playSound('error');
       setError('Please select what you want to achieve in this session.');
       return;
     }
     if (!topic.trim()) {
+      playSound('error');
       setError('Please enter a topic so your tutor can prepare.');
       return;
     }
     if (!prefill?.immediate && !selectedSlot) {
+      playSound('error');
       setError('Please pick a mutually available overlapping time slot on the calendar.');
       return;
     }
@@ -637,9 +646,11 @@ function RequestModal({
       account
     );
     if (!result.ok) {
+      playSound('error');
       setError(result.error);
       return;
     }
+    playSound('success');
     setCreated(result.session);
   };
 
@@ -1774,9 +1785,11 @@ function SessionsPage({
     setRequestError('');
     const result = respondToSessionRequest(sessionId, action, account);
     if (!result.ok) {
+      playSound('error');
       setRequestError(result.error);
       return;
     }
+    if (action === 'accept') playSound('achievement');
     setFeedback(
       action === 'accept'
         ? `Confirmed session "${result.session.topic}" with ${result.session.learnerName}.`
@@ -2030,9 +2043,11 @@ function SessionDetails({
     setError('');
     const result = respondToSessionRequest(session.id, action, account);
     if (!result.ok) {
+      playSound('error');
       setError(result.error);
       return;
     }
+    if (action === 'accept') playSound('achievement');
     setFeedback(
       action === 'accept'
         ? 'Session confirmed! Both participants can now prepare.'
@@ -3123,9 +3138,11 @@ function MeetingRoom({
       const recap = await generateRecap(session, chatMessages, sharedNotes, elapsedSeconds);
       saveRecap(recap);
       completeSessionRecord(session.id);
+      playSound('achievement');
       onNotify('Session recap saved to My Notes.');
       go(`/recaps/${recap.id}`);
     } catch {
+      playSound('error');
       setGenerating(false);
       onNotify('Could not generate recap. Please try again.');
     }
@@ -3869,6 +3886,7 @@ function BountyModal({
       rewardPoints: clampedReward,
     });
     if (!result.ok) {
+      playSound('error');
       setError(result.error);
       return;
     }
@@ -4016,7 +4034,12 @@ function DoubtModal({ onClose }: { onClose: () => void }) { const [posted, setPo
 
 function Pods() {
   const [joined, setJoined] = useState<number[]>(() => JSON.parse(localStorage.getItem('xchange-pods') || '[]') as number[]);
-  const join = (id: number) => { const next = joined.includes(id) ? joined : [...joined, id]; setJoined(next); localStorage.setItem('xchange-pods', JSON.stringify(next)); };
+  const join = (id: number) => {
+    if (joined.includes(id)) return;
+    const next = [...joined, id];
+    setJoined(next); localStorage.setItem('xchange-pods', JSON.stringify(next));
+    playSound('levelUp');
+  };
   return <><PageTitle eyebrow="Learn in good company" title="Study pods" description="Small groups, shared goals, and the gentle pressure that gets things done." action={<Button onClick={() => go('/pods/1')}>Create a pod <Plus size={16} /></Button>} /><div className="pod-feature"><div><Kicker>Designed for momentum</Kicker><h2>Make space for the work<br /><em>you keep postponing.</em></h2><p>A pod is a small, reliable circle of students learning toward the same outcome.</p><Button variant="dark" onClick={() => go('/pods/1')}>See a pod in action <ArrowRight size={15} /></Button></div><div className="pod-feature-visual"><div className="pod-people"><Avatar initials="AM" tone="cream" /><Avatar initials="MS" tone="pink" /><Avatar initials="IR" tone="cola" /><span>+4</span></div><span className="pod-goal">Weekly goal · 68%</span><ProgressBar value={68} tone="cola" /></div></div><div className="section-heading pod-heading"><h2>Discover a pod</h2><button>View your pods <ArrowRight size={15} /></button></div><div className="pod-grid">{pods.map((pod) => <Card key={pod.id} className={`pod-card pod-card-${pod.accent}`}><div className="pod-card-top"><Badge tone={pod.accent}>{pod.level}</Badge><button><MoreHorizontal size={17} /></button></div><div className="pod-icon"><Users size={21} /></div><h3>{pod.name}</h3><span className="pod-skill">{pod.skill}</span><p>{pod.goal}</p><div className="pod-progress"><div><span>Progress</span><strong>{pod.progress}%</strong></div><ProgressBar value={pod.progress} tone={pod.accent} /></div><div className="pod-card-bottom"><span><Users size={14} /> {pod.members}/{pod.max} members</span><button onClick={() => { join(pod.id); go(`/pods/${pod.id}`); }}>{joined.includes(pod.id) ? 'Open pod' : 'Join pod'} <ArrowRight size={14} /></button></div></Card>)}</div></>;
 }
 
@@ -4291,7 +4314,7 @@ function SettingsPage() {
                 </div>
                 <div className="settings-save">
                   <span>{saved && <><Check size={14} /> Changes saved</>}</span>
-                  <Button onClick={() => setSaved(true)}>Save changes</Button>
+                  <Button onClick={() => { setSaved(true); playSound('success'); }}>Save changes</Button>
                 </div>
               </Card>
               <DomainAllowlistCard email={session?.user.email || ''} />
@@ -4379,6 +4402,7 @@ function WorkspaceApp() {
   const handleClaimBounty = (bountyId: string) => {
     const result = claimBounty(bountyId, account.name);
     if (!result.ok) {
+      playSound('error');
       showToast(result.error);
       return;
     }
@@ -4388,15 +4412,18 @@ function WorkspaceApp() {
   const handleSolveBounty = (bountyId: string) => {
     const result = solveBounty(bountyId);
     if (!result.ok) {
+      playSound('error');
       showToast(result.error);
       return;
     }
+    playSound('xp');
     showToast(`Bounty solved! +${result.bounty.rewardPoints} pts awarded (balance: ${result.newBalance} pts).`);
   };
 
   const handleCreateBounty = (input: CreateBountyInput): { ok: true } | { ok: false; error: string } => {
     const result = createBounty(input, account.name);
     if (!result.ok) return result;
+    playSound('success');
     showToast(`Bounty posted! -${result.bounty.rewardPoints} pts reserved (balance: ${result.newBalance} pts).`);
     return { ok: true };
   };
@@ -4404,9 +4431,11 @@ function WorkspaceApp() {
   const handleLogBuddySession = (contractId: string) => {
     const result = logStudyBuddySession(contractId, 50);
     if (!result.ok) {
+      playSound('error');
       showToast(result.error);
       return;
     }
+    playSound(result.unlockedNow ? 'levelUp' : result.bonusAwarded > 0 ? 'xp' : 'achievement');
     if (result.unlockedNow) {
       showToast(`Streak unlocked with ${result.contract.partnerName}! +${result.bonusAwarded} bonus pts added to wallet.`);
     } else if (result.bonusAwarded > 0) {
@@ -4420,6 +4449,7 @@ function WorkspaceApp() {
   const handleStartContract = (student: Student) => {
     const result = startStudyBuddyContract(student);
     if (!result.ok) {
+      playSound('error');
       showToast(result.error);
       return;
     }
@@ -4430,12 +4460,14 @@ function WorkspaceApp() {
           : `Contract with ${student.name} is already active (${result.contract.completedSessions}/${result.contract.targetSessions}).`
       );
     } else {
+      playSound('success');
       showToast(`Started Study Buddy Contract with ${student.name}! Log 3 swaps to unlock +10% bonus.`);
     }
   };
 
   const handleSimulateEarn = () => {
     const next = adjustPointsBalance(25);
+    playSound('xp');
     showToast(`+25 pts credited! Balance is now ${next} pts.`);
   };
 
@@ -4554,6 +4586,7 @@ function WorkspaceApp() {
         onSimulateEarn={handleSimulateEarn}
         onAddPoints={(amount, label) => {
           const next = adjustPointsBalance(amount);
+          playSound(amount > 0 ? 'xp' : 'success');
           showToast(`${label} · Balance is now ${next} pts.`);
         }}
       />
